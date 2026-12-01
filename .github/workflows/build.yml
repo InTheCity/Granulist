@@ -3,6 +3,7 @@ on:
   push:
     paths:
       - 'Drift_Granulist_V03_R4_COMPLETE_SOURCE.zip'
+      - '.github/workflows/build.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,10 +11,19 @@ jobs:
   build:
     runs-on: windows-2022
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Extract complete source
         shell: pwsh
         run: Expand-Archive -Path Drift_Granulist_V03_R4_COMPLETE_SOURCE.zip -DestinationPath . -Force
+      - name: Apply R4 Windows file chooser compatibility fix
+        shell: pwsh
+        run: |
+          $path = 'DriftGranulist/Source/Plugin.cpp'
+          $code = Get-Content -Raw -LiteralPath $path
+          $before = 'chooser->launchAsync(FileBrowserComponent::openMode|FileBrowserComponent::canSelectFiles,[safe=Component::SafePointer<SlotView>(this)]'
+          $after = 'juce::Component::SafePointer<SlotView> safe(this);chooser->launchAsync(FileBrowserComponent::openMode|FileBrowserComponent::canSelectFiles,[safe]'
+          if (-not $code.Contains($before)) { throw 'Expected R4 file chooser expression was not found' }
+          Set-Content -LiteralPath $path -Value ($code.Replace($before, $after)) -Encoding utf8 -NoNewline
       - name: Configure
         working-directory: DriftGranulist
         run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DGRANULIST_DSP_ONLY=OFF
@@ -23,8 +33,15 @@ jobs:
       - name: DSP tests
         working-directory: DriftGranulist
         run: ctest --test-dir build -C Release --output-on-failure
+      - name: Stage complete VST3 bundle
+        shell: pwsh
+        run: |
+          $bundle = 'DriftGranulist/build/DriftGranulist_artefacts/Release/VST3/Drift Granulist.vst3'
+          if (-not (Test-Path -LiteralPath "$bundle/Contents/x86_64-win/Drift Granulist.vst3")) { throw 'Compiled x64 VST3 binary missing' }
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
+          Copy-Item -LiteralPath $bundle -Destination dist -Recurse
       - uses: actions/upload-artifact@v4
         with:
           name: Drift-Granulist-Windows-x64
-          path: DriftGranulist/build/DriftGranulist_artefacts/Release/VST3/Drift Granulist.vst3
+          path: dist/
           if-no-files-found: error
