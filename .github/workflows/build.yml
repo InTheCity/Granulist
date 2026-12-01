@@ -1,0 +1,30 @@
+name: Windows VST3
+on:
+  push:
+    paths:
+      - 'Drift_Granulist_V03_R4_COMPLETE_SOURCE.zip'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract complete source
+        shell: pwsh
+        run: Expand-Archive -Path Drift_Granulist_V03_R4_COMPLETE_SOURCE.zip -DestinationPath . -Force
+      - name: Configure
+        working-directory: DriftGranulist
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DGRANULIST_DSP_ONLY=OFF
+      - name: Compile
+        working-directory: DriftGranulist
+        run: cmake --build build --config Release --parallel 3
+      - name: DSP tests
+        working-directory: DriftGranulist
+        run: ctest --test-dir build -C Release --output-on-failure
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Drift-Granulist-Windows-x64
+          path: DriftGranulist/build/DriftGranulist_artefacts/Release/VST3/Drift Granulist.vst3
+          if-no-files-found: error
