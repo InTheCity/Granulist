@@ -37,6 +37,31 @@ jobs:
           if (-not $code.Contains('NEEDS_MIDI_INPUT FALSE')) { throw 'Expected CMake MIDI declaration missing' }
           $code = $code.Replace('NEEDS_MIDI_INPUT FALSE','NEEDS_MIDI_INPUT TRUE').Replace('VERSION 0.3.4','VERSION 0.3.5')
           Set-Content -LiteralPath $path -Value $code -Encoding utf8 -NoNewline
+      - name: Fetch independent host validator before compilation
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $downloaded = $false
+          for ($attempt = 1; $attempt -le 4; $attempt++) {
+            $nonce = [guid]::NewGuid().ToString('N')
+            $uri = 'https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip?nocache=' + $nonce
+            curl.exe --fail --location --silent --show-error --connect-timeout 20 --max-time 120 --header 'Cache-Control: no-cache' --output pluginval.zip $uri
+            if ($LASTEXITCODE -eq 0) {
+              try {
+                Expand-Archive -Path pluginval.zip -DestinationPath validator -Force -ErrorAction Stop
+                if (Get-ChildItem -Path validator -Recurse -Filter pluginval.exe) { $downloaded = $true; break }
+              } catch { Write-Warning $_ }
+            }
+            Remove-Item pluginval.zip -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 2
+          }
+          if (-not $downloaded) {
+            gh release download v1.0.4 --repo Tracktion/pluginval --pattern pluginval_Windows.zip --dir . --clobber
+            if ($LASTEXITCODE -ne 0) { throw 'Unable to download pluginval from GitHub release' }
+            Expand-Archive -Path pluginval.zip -DestinationPath validator -Force
+          }
+          if (-not (Get-ChildItem -Path validator -Recurse -Filter pluginval.exe)) { throw 'Validator missing after download' }
       - name: Configure
         working-directory: DriftGranulist
         run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DGRANULIST_DSP_ONLY=OFF -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
@@ -56,14 +81,12 @@ jobs:
       - name: Validate compiled VST3 in independent Windows host
         shell: pwsh
         run: |
-          Invoke-WebRequest -Uri 'https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip' -OutFile pluginval.zip
-          Expand-Archive -Path pluginval.zip -DestinationPath validator -Force
           $exe = Get-ChildItem -Path validator -Recurse -Filter pluginval.exe | Select-Object -First 1
           if (-not $exe) { throw 'pluginval executable missing' }
           $bundle = (Resolve-Path -LiteralPath 'dist/Drift Granulist.vst3').Path
           $proc = Start-Process -FilePath $exe.FullName -ArgumentList @('--strictness-level','5','--validate',('"' + $bundle + '"')) -Wait -PassThru -NoNewWindow
           if ($proc.ExitCode -ne 0) { throw "VST3 host validation failed: $($proc.ExitCode)" }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: Drift-Granulist-R4-HostCompat-Windows-x64
           path: dist/
