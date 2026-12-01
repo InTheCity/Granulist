@@ -8,7 +8,7 @@ def change(a,b):
  assert s.count(a)==1,(a,s.count(a))
  s=s.replace(a,b)
 # Actual keyboard fills its assigned panel, no unused white strip.
-change('keysUI.setAvailableRange(36,84);keysUI.setKeyWidth(20.f);','keysUI.setAvailableRange(36,84);keysUI.setKeyWidth(20.f);keysUI.setColour(MidiKeyboardComponent::backgroundColourId,Colour(0xff232323));')
+change('keysUI.setAvailableRange(36,84);keysUI.setKeyWidth(20.f);','keysUI.setAvailableRange(36,84);keysUI.setKeyWidth(20.f);')
 s=re.sub(r'keyHelp\.setText\("[^"]*",dontSendNotification\);','keyHelp.setText("KEYS / MONO / ROOT",dontSendNotification);',s,count=1)
 change('keysUI.setBounds(k.reduced(4,2));','''auto kb=k.reduced(4,2);keysUI.setKeyWidth(float(kb.getWidth())/29.f);keysUI.setBounds(kb);''')
 # Explicit visibility for mode switches, including initial editor creation.
@@ -21,10 +21,9 @@ change('withTrimmedTop(29).withTrimmedBottom(29)','withTrimmedTop(24).withTrimme
 change('cell(b,e).reduced(5,2)','cell(b,e).reduced(4,1)')
 change('cell(b,e).reduced(7,5).removeFromRight(12)','cell(b,e).reduced(6,2).removeFromRight(10)')
 change('cell(b,5).withY(m.getBottom()+3).withHeight(22)','cell(b,5).withY(m.getBottom()+1).withHeight(16)')
-change('std::max(216,int(h*.325))','std::max(210,int(h*.315))')
-# Keep values legible without giant empty regions. Source inspector uses faders
-# rather than five tiny rotary knobs at compact sizes.
-change('for(auto k:{"gain","pitch","start","end","beats"})addKnob(source,id(k,i),String(k).toUpperCase(),','for(auto k:{"gain","pitch","start","end","beats"})addKnob(source,id(k,i),String(k).toUpperCase(),')
+change('std::max(216,int(h*.325))','std::max(210,int(h*.30))')
+# Keep source controls legible in compact mode.
+change('std::clamp(int(h*.16),112,155)','std::clamp(int(h*.14),104,138)')
 # Insert compact two-row source controls (gain/pitch/beats and start/end).
 anchor='for(size_t i=0;i<source.size();++i)source[i]->setBounds(s.removeFromLeft(s.getWidth()/int(source.size()-i)).reduced(2));'
 assert s.count(anchor)==1
@@ -39,6 +38,7 @@ end=s.index(',dontSendNotification);',start)
 s=s[:start]+'''float configured=0;for(auto k:{"resynth","texture","duck","event","audio","mod","condition"})configured=std::max(configured,p.v(blid(bar,a,b,k)));routeStatus.setText(configured<=.0001f?"NO CONNECTION / USE PATCH":!ready?"ENABLE BOTH ENGINES":p.liveBar.load()!=bar?"CONFIGURED / WAITING FOR PLAYBACK":level>.001f?"RESYNTH  "+String(Decibels::gainToDecibels(level),1)+" dB":p.v(blid(bar,a,b,"resynth"))>.001f?"RESYNTH / WAITING FOR GRAINS":"MODULATION / CONFIGURED"'''+s[end:]
 # A curated, deterministic recipe library: sample-independent and pitch-safe.
 change('routePreset{"PATCH"};','routePreset{"PATCH"},recipeButton{"RECIPES"};')
+change("class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndDropTarget{","class Editor final:public AudioProcessorEditor,private Timer,public FileDragAndDropTarget{\n friend struct StudioEditorTest;")
 change(' void showRoutingHelp(){',''' void showRecipeMenu(){
   PopupMenu m;m.addSectionHeader("BAR "+String(bar+1)+" / TEXTURE RECIPES");
   m.addItem(1,"Slow glass / Phase + Spectra");
@@ -102,5 +102,22 @@ p=root/"Tests/editor_preview.cpp";s=p.read_text();s=re.sub(r'Granulist-R\d+-','G
 a='auto image=ed->createComponentSnapshot'
 assert s.count(a)==1
 s=s.replace(a,'''for(int i=0;i<ed->getNumChildComponents();++i){auto* c=ed->getChildComponent(i);if(auto* kb=dynamic_cast<MidiKeyboardComponent*>(c)){bool live=p->v("arrangement")<.5f;if(kb->isVisible()!=live)return false;if(live&&std::abs(kb->getKeyWidth()*29.f-kb->getWidth())>2.f)return false;}}auto image=ed->createComponentSnapshot''')
+anchor='int main(int argc,char** argv){'
+assert s.count(anchor)==1
+s=s.replace(anchor,'''struct StudioEditorTest{
+ static bool verify(Processor& p){
+  p.set("arrangement",1);p.set("length",2);
+  auto ed=std::make_unique<Editor>(p);
+  auto key=beid(0,0,"p3");p.set(key,.63f);
+  float pitch=p.v(key),other=p.v(bid(1,"primary")),oldMask=p.v(bid(0,"primary")),oldRoute=p.v(blid(0,0,1,"resynth"));
+  auto oldPath=p.path(0);
+  for(int n=1;n<=8;++n){ed->applyStudioRecipe(0,false,n);if(p.v(key)!=pitch||p.v(bid(1,"primary"))!=other||p.path(0)!=oldPath||p.v(bid(0,"primary"))==0)return false;ed->undoRedo(false);if(p.v(bid(0,"primary"))!=oldMask||p.v(blid(0,0,1,"resynth"))!=oldRoute||p.v(key)!=pitch)return false;}
+  p.set(key,.5f);return true;
+ }
+};
+int main(int argc,char** argv){''')
+anchor='p->prepareToPlay(48000,512);p->set("arrangement",0);'
+assert s.count(anchor)==1
+s=s.replace(anchor,'if(!StudioEditorTest::verify(*p))return 16;std::cout<<"Eight recipes: pitch, file and other-bar preservation; undo passed.\\n";'+anchor)
 p.write_bytes(s.encode())
 print("R11 studio polish applied")
