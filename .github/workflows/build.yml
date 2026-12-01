@@ -8,9 +8,9 @@ on:
       - 'ci/r5-overlay.b64'
       - 'ci/apply-r6.py'
       - 'ci/r6-overlay.b64'
-      - 'ci/apply-r7.py'
-      - 'ci/r8-overlay.b64'
-      - 'ci/apply-r8.py'
+      - 'ci/r5-docs.b64'
+      - 'ci/r9-overlay.b64'
+      - 'ci/apply-r9.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -27,10 +27,8 @@ jobs:
         run: python ci/apply-r5.py
       - name: Apply verified R6 studio editor sources
         run: python ci/apply-r6.py
-      - name: Apply R7 interaction and help changes
-        run: python ci/apply-r7.py
-      - name: Apply verified R8 sources
-        run: python ci/apply-r8.py
+      - name: Reconstruct consolidated R9 sources from verified R6
+        run: python ci/apply-r9.py
       - name: Fetch independent host validator before compilation
         shell: pwsh
         env:
@@ -90,13 +88,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v6
         with:
-          name: Drift-Granulist-R8-Windows-x64
+          name: Drift-Granulist-R9-Windows-x64
           path: dist/
           if-no-files-found: error
       - uses: actions/upload-artifact@v6
         if: always()
         continue-on-error: true
         with:
-          name: Granulist-R8-Editor-Previews
+          name: Granulist-R9-Editor-Previews
           path: DriftGranulist/preview/*.png
           if-no-files-found: warn
