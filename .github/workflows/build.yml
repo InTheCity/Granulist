@@ -6,6 +6,8 @@ on:
       - '.github/workflows/build.yml'
       - 'ci/apply-r5.py'
       - 'ci/r5-overlay.b64'
+      - 'ci/apply-r6.py'
+      - 'ci/r6-overlay.b64'
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,6 +22,8 @@ jobs:
       - name: Apply verified R5 sources
         shell: pwsh
         run: python ci/apply-r5.py
+      - name: Apply verified R6 studio editor sources
+        run: python ci/apply-r6.py
       - name: Fetch independent host validator before compilation
         shell: pwsh
         env:
@@ -71,6 +75,22 @@ jobs:
           if ($proc.ExitCode -ne 0) { throw "VST3 host validation failed: $($proc.ExitCode)" }
       - uses: actions/upload-artifact@v6
         with:
-          name: Drift-Granulist-R5-Windows-x64
+          name: Drift-Granulist-R6-Windows-x64
           path: dist/
           if-no-files-found: error
+      - name: Render actual editor previews
+        continue-on-error: true
+        working-directory: DriftGranulist
+        shell: pwsh
+        run: |
+          cmake --build build --target GranulistPreview --config Release --parallel 3
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & 'build/GranulistPreview_artefacts/Release/Granulist Preview.exe' preview
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v6
+        if: always()
+        continue-on-error: true
+        with:
+          name: Granulist-R6-Editor-Previews
+          path: DriftGranulist/preview/*.png
+          if-no-files-found: warn
