@@ -24,9 +24,22 @@ jobs:
           $after = 'juce::Component::SafePointer<SlotView> safe(this);chooser->launchAsync(FileBrowserComponent::openMode|FileBrowserComponent::canSelectFiles,[safe]'
           if (-not $code.Contains($before)) { throw 'Expected R4 file chooser expression was not found' }
           Set-Content -LiteralPath $path -Value ($code.Replace($before, $after)) -Encoding utf8 -NoNewline
+      - name: Apply host compatibility changes
+        shell: pwsh
+        run: |
+          $path = 'DriftGranulist/Source/Plugin.cpp'
+          $code = Get-Content -Raw -LiteralPath $path
+          if (-not $code.Contains('bool acceptsMidi()const override{return false;}')) { throw 'Expected MIDI declaration missing' }
+          $code = $code.Replace('bool acceptsMidi()const override{return false;}','bool acceptsMidi()const override{return true;}')
+          Set-Content -LiteralPath $path -Value $code -Encoding utf8 -NoNewline
+          $path = 'DriftGranulist/CMakeLists.txt'
+          $code = Get-Content -Raw -LiteralPath $path
+          if (-not $code.Contains('NEEDS_MIDI_INPUT FALSE')) { throw 'Expected CMake MIDI declaration missing' }
+          $code = $code.Replace('NEEDS_MIDI_INPUT FALSE','NEEDS_MIDI_INPUT TRUE').Replace('VERSION 0.3.4','VERSION 0.3.5')
+          Set-Content -LiteralPath $path -Value $code -Encoding utf8 -NoNewline
       - name: Configure
         working-directory: DriftGranulist
-        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DGRANULIST_DSP_ONLY=OFF
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DGRANULIST_DSP_ONLY=OFF -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
       - name: Compile
         working-directory: DriftGranulist
         run: cmake --build build --config Release --parallel 3
@@ -40,8 +53,18 @@ jobs:
           if (-not (Test-Path -LiteralPath "$bundle/Contents/x86_64-win/Drift Granulist.vst3")) { throw 'Compiled x64 VST3 binary missing' }
           New-Item -ItemType Directory -Path dist -Force | Out-Null
           Copy-Item -LiteralPath $bundle -Destination dist -Recurse
+      - name: Validate compiled VST3 in independent Windows host
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri 'https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip' -OutFile pluginval.zip
+          Expand-Archive -Path pluginval.zip -DestinationPath validator -Force
+          $exe = Get-ChildItem -Path validator -Recurse -Filter pluginval.exe | Select-Object -First 1
+          if (-not $exe) { throw 'pluginval executable missing' }
+          $bundle = (Resolve-Path -LiteralPath 'dist/Drift Granulist.vst3').Path
+          $proc = Start-Process -FilePath $exe.FullName -ArgumentList @('--strictness-level','5','--validate',('"' + $bundle + '"')) -Wait -PassThru -NoNewWindow
+          if ($proc.ExitCode -ne 0) { throw "VST3 host validation failed: $($proc.ExitCode)" }
       - uses: actions/upload-artifact@v4
         with:
-          name: Drift-Granulist-Windows-x64
+          name: Drift-Granulist-R4-HostCompat-Windows-x64
           path: dist/
           if-no-files-found: error
