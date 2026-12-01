@@ -4,6 +4,8 @@ on:
     paths:
       - 'Drift_Granulist_V03_R4_COMPLETE_SOURCE.zip'
       - '.github/workflows/build.yml'
+      - 'ci/apply-r5.py'
+      - 'ci/r5-overlay.b64'
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,28 +17,9 @@ jobs:
       - name: Extract complete source
         shell: pwsh
         run: Expand-Archive -Path Drift_Granulist_V03_R4_COMPLETE_SOURCE.zip -DestinationPath . -Force
-      - name: Apply R4 Windows file chooser compatibility fix
+      - name: Apply verified R5 sources
         shell: pwsh
-        run: |
-          $path = 'DriftGranulist/Source/Plugin.cpp'
-          $code = Get-Content -Raw -LiteralPath $path
-          $before = 'chooser->launchAsync(FileBrowserComponent::openMode|FileBrowserComponent::canSelectFiles,[safe=Component::SafePointer<SlotView>(this)]'
-          $after = 'juce::Component::SafePointer<SlotView> safe(this);chooser->launchAsync(FileBrowserComponent::openMode|FileBrowserComponent::canSelectFiles,[safe]'
-          if (-not $code.Contains($before)) { throw 'Expected R4 file chooser expression was not found' }
-          Set-Content -LiteralPath $path -Value ($code.Replace($before, $after)) -Encoding utf8 -NoNewline
-      - name: Apply host compatibility changes
-        shell: pwsh
-        run: |
-          $path = 'DriftGranulist/Source/Plugin.cpp'
-          $code = Get-Content -Raw -LiteralPath $path
-          if (-not $code.Contains('bool acceptsMidi()const override{return false;}')) { throw 'Expected MIDI declaration missing' }
-          $code = $code.Replace('bool acceptsMidi()const override{return false;}','bool acceptsMidi()const override{return true;}')
-          Set-Content -LiteralPath $path -Value $code -Encoding utf8 -NoNewline
-          $path = 'DriftGranulist/CMakeLists.txt'
-          $code = Get-Content -Raw -LiteralPath $path
-          if (-not $code.Contains('NEEDS_MIDI_INPUT FALSE')) { throw 'Expected CMake MIDI declaration missing' }
-          $code = $code.Replace('NEEDS_MIDI_INPUT FALSE','NEEDS_MIDI_INPUT TRUE').Replace('VERSION 0.3.4','VERSION 0.3.5')
-          Set-Content -LiteralPath $path -Value $code -Encoding utf8 -NoNewline
+        run: python ci/apply-r5.py
       - name: Fetch independent host validator before compilation
         shell: pwsh
         env:
@@ -88,6 +71,6 @@ jobs:
           if ($proc.ExitCode -ne 0) { throw "VST3 host validation failed: $($proc.ExitCode)" }
       - uses: actions/upload-artifact@v6
         with:
-          name: Drift-Granulist-R4-HostCompat-Windows-x64
+          name: Drift-Granulist-R5-Windows-x64
           path: dist/
           if-no-files-found: error
