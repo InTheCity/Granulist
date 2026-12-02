@@ -34,6 +34,8 @@ on:
       - 'ci/apply-r21.py'
       - 'ci/r22-overlay.b64'
       - 'ci/apply-r22.py'
+      - 'ci/r23-overlay.b64'
+      - 'ci/apply-r23.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -76,13 +78,15 @@ jobs:
         run: python ci/apply-r21.py
       - name: Reconstruct verified R22 expression instrument
         run: python ci/apply-r22.py
+      - name: Reconstruct verified R23 synced morph instrument
+        run: python ci/apply-r23.py
       - name: Package exact reconstructed source
         shell: pwsh
-        run: Compress-Archive -Path DriftGranulist -DestinationPath Drift-Granulist-R22-Complete-Source.zip -Force
+        run: Compress-Archive -Path DriftGranulist -DestinationPath Drift-Granulist-R23-Complete-Source.zip -Force
       - uses: actions/upload-artifact@v6
         with:
-          name: Drift-Granulist-R22-Source
-          path: Drift-Granulist-R22-Complete-Source.zip
+          name: Drift-Granulist-R23-Source
+          path: Drift-Granulist-R23-Complete-Source.zip
           if-no-files-found: error
       - name: Fetch independent host validator before compilation
         shell: pwsh
@@ -143,13 +147,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v6
         with:
-          name: Drift-Granulist-R22-Windows-x64
+          name: Drift-Granulist-R23-Windows-x64
           path: dist/
           if-no-files-found: error
       - uses: actions/upload-artifact@v6
         if: always()
         continue-on-error: true
         with:
-          name: Granulist-R22-Editor-Previews
+          name: Granulist-R23-Editor-Previews
           path: DriftGranulist/preview/*.png
           if-no-files-found: warn
