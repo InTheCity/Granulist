@@ -19,6 +19,8 @@ on:
       - 'ci/apply-r13.py'
       - 'ci/r14-overlay.b64'
       - 'ci/apply-r14.py'
+      - 'ci/r15-overlay.b64'
+      - 'ci/apply-r15.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -47,13 +49,15 @@ jobs:
         run: python ci/apply-r13.py
       - name: Reconstruct verified R14 audio recorder and Keys layers
         run: python ci/apply-r14.py
+      - name: Reconstruct independent grain cloud R15
+        run: python ci/apply-r15.py
       - name: Package exact reconstructed source
         shell: pwsh
-        run: Compress-Archive -Path DriftGranulist -DestinationPath Drift-Granulist-R14-Complete-Source.zip -Force
+        run: Compress-Archive -Path DriftGranulist -DestinationPath Drift-Granulist-R15-Complete-Source.zip -Force
       - uses: actions/upload-artifact@v6
         with:
-          name: Drift-Granulist-R14-Source
-          path: Drift-Granulist-R14-Complete-Source.zip
+          name: Drift-Granulist-R15-Source
+          path: Drift-Granulist-R15-Complete-Source.zip
           if-no-files-found: error
       - name: Fetch independent host validator before compilation
         shell: pwsh
@@ -114,13 +118,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v6
         with:
-          name: Drift-Granulist-R14-Windows-x64
+          name: Drift-Granulist-R15-Windows-x64
           path: dist/
           if-no-files-found: error
       - uses: actions/upload-artifact@v6
         if: always()
         continue-on-error: true
         with:
-          name: Granulist-R14-Editor-Previews
+          name: Granulist-R15-Editor-Previews
           path: DriftGranulist/preview/*.png
           if-no-files-found: warn
