@@ -44,6 +44,8 @@ on:
       - 'ci/apply-r26.py'
       - 'ci/r27-overlay.b64'
       - 'ci/apply-r27.py'
+      - 'ci/r28-overlay.b64'
+      - 'ci/apply-r28.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -96,13 +98,15 @@ jobs:
         run: python ci/apply-r26.py
       - name: Reconstruct verified R27 reliability audit
         run: python ci/apply-r27.py
+      - name: Reconstruct verified R28 memory and CPU pass
+        run: python ci/apply-r28.py
       - name: Package exact reconstructed source
         shell: pwsh
-        run: Compress-Archive -Path DriftGranulist -DestinationPath Drift-Granulist-R27-Complete-Source.zip -Force
+        run: Compress-Archive -Path DriftGranulist -DestinationPath Drift-Granulist-R28-Complete-Source.zip -Force
       - uses: actions/upload-artifact@v6
         with:
-          name: Drift-Granulist-R27-Source
-          path: Drift-Granulist-R27-Complete-Source.zip
+          name: Drift-Granulist-R28-Source
+          path: Drift-Granulist-R28-Complete-Source.zip
           if-no-files-found: error
       - name: Fetch independent host validator before compilation
         shell: pwsh
@@ -138,6 +142,9 @@ jobs:
       - name: DSP tests
         working-directory: DriftGranulist
         run: ctest --test-dir build -C Release --output-on-failure
+      - name: Four-source six-engine performance benchmark
+        working-directory: DriftGranulist
+        run: '& build/Release/granulist_performance_pass.exe'
       - name: Stage complete VST3 bundle
         shell: pwsh
         run: |
@@ -163,13 +170,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v6
         with:
-          name: Drift-Granulist-R27-Windows-x64
+          name: Drift-Granulist-R28-Windows-x64
           path: dist/
           if-no-files-found: error
       - uses: actions/upload-artifact@v6
         if: always()
         continue-on-error: true
         with:
-          name: Granulist-R27-Editor-Previews
+          name: Granulist-R28-Editor-Previews
           path: DriftGranulist/preview/*.png
           if-no-files-found: warn
