@@ -2,7 +2,7 @@ import base64, hashlib, json, zlib
 from pathlib import Path
 root=Path("DriftGranulist")
 payload=Path("ci/r28-overlay.b64").read_bytes()
-assert hashlib.sha256(payload).hexdigest()=="708d0d9708991b79d07ffd925b35385e8c4f4d509c38ea587010f8f27f1c88df","R28 overlay integrity failure"
+assert hashlib.sha256(payload).hexdigest()=="f0d81b5a2e20fb536e4f7414fc05051cd0f21fa48948d89c717a4bd2a8a2159e","R28 overlay integrity failure"
 delta=json.loads(zlib.decompress(base64.b64decode(payload,validate=True)))
 for name,edit in delta.items():
     p=root/name
