@@ -82,6 +82,7 @@ on:
       - 'ci/apply-v121.py'
       - 'ci/v122-overlay.b64'
       - 'ci/apply-v122.py'
+      - 'ci/apply-v122fix.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -172,6 +173,8 @@ jobs:
         run: python ci/apply-v121.py
       - name: Apply V1.2.2 Sample 2 tuning
         run: python ci/apply-v122.py
+      - name: Fix test diagnostic literal
+        run: python ci/apply-v122fix.py
       - name: Package exact reconstructed source
         shell: pwsh
         run: Compress-Archive -Path DriftGranulist -DestinationPath Drift-Granulist-V1.2.2-Complete-Source.zip -Force
