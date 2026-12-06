@@ -13,3 +13,19 @@ for name,edit in delta.items():
     p.parent.mkdir(parents=True,exist_ok=True)
     p.write_bytes(data)
     print("Verified V1.2.3:",name)
+
+# Cache a software-backed rotor once; avoid per-pixel native texture locks.
+p=root/"Source/Plugin.cpp"
+s=p.read_bytes()
+assert hashlib.sha256(s).hexdigest()=="66c6c823e188137d0db953bca44286e43678939b327d39ade7a0237655e483c7"
+old=b'constexpr int n=256;Image img(Image::ARGB,n,n,true);'
+new=b'constexpr int n=256;Image img(Image::ARGB,n,n,true,SoftwareImageType());{Image::BitmapData pixels(img,Image::BitmapData::readWrite);'
+assert s.count(old)==1
+s=s.replace(old,new)
+old=b'img.setPixelAt(x,y,Colour(ch(luminance*.91f),ch(luminance*.99f),ch(luminance*1.04f),alpha));\n            }return img;'
+new=b'pixels.setPixelColour(x,y,Colour(ch(luminance*.91f),ch(luminance*.99f),ch(luminance*1.04f),alpha));\n            }}return img;'
+assert s.count(old)==1
+s=s.replace(old,new)
+assert hashlib.sha256(s).hexdigest()=="d331e34a23cfa589e7ad92ffb1e77d9e9ecde5546a44572bc52f98ae0f4ea3de"
+p.write_bytes(s)
+print("Verified software-backed rotor cache")
