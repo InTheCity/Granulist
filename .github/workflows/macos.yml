@@ -1,0 +1,163 @@
+name: macOS Universal VST3
+on:
+  push:
+    paths:
+      - '.github/workflows/macos.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v5
+      - name: Extract complete source
+        run: unzip -oq Drift_Granulist_V03_R4_COMPLETE_SOURCE.zip
+      - name: Apply verified R5 sources
+        run: python3 ci/apply-r5.py
+      - name: Apply verified R6 studio editor sources
+        run: python3 ci/apply-r6.py
+      - name: Reconstruct consolidated R9 sources from verified R6
+        run: python3 ci/apply-r9.py
+      - name: Apply verified R10 graphite editor and reliability changes
+        run: python3 ci/apply-r10.py
+      - name: Apply R11 studio polish
+        run: python3 ci/apply-r11.py
+      - name: Reconstruct and verify R12
+        run: python3 ci/apply-r12.py
+      - name: Apply full R13 eight-bar recipes
+        run: python3 ci/apply-r13.py
+      - name: Reconstruct verified R14 audio recorder and Keys layers
+        run: python3 ci/apply-r14.py
+      - name: Reconstruct R15 grain cloud and R16 playable instrument
+        run: python3 ci/apply-r16.py
+      - name: Reconstruct verified R17 instrument
+        run: python3 ci/apply-r17.py
+      - name: Apply R18 source workspace and note motion
+        run: python3 ci/apply-r18.py
+      - name: Reconstruct verified R19 four-source instrument
+        run: python3 ci/apply-r19.py
+      - name: Reconstruct verified R20 grain structure instrument
+        run: python3 ci/apply-r20.py
+      - name: Reconstruct verified R21 microsound instrument
+        run: python3 ci/apply-r21.py
+      - name: Reconstruct verified R22 expression instrument
+        run: python3 ci/apply-r22.py
+      - name: Reconstruct verified R23 synced morph instrument
+        run: python3 ci/apply-r23.py
+      - name: Reconstruct verified R24 performance macros
+        run: python3 ci/apply-r24.py
+      - name: Reconstruct verified R25 extraction regions
+        run: python3 ci/apply-r25.py
+      - name: Reconstruct verified R26 manual window and grain glide
+        run: python3 ci/apply-r26.py
+      - name: Reconstruct verified R27 reliability audit
+        run: python3 ci/apply-r27.py
+      - name: Reconstruct verified R28 memory and CPU pass
+        run: python3 ci/apply-r28.py
+      - name: Reconstruct verified R29 monophonic grain engine
+        run: python3 ci/apply-r29.py
+      - name: Apply editor initialization safety fix
+        run: python3 ci/apply-r29fix.py
+      - name: Apply R30 intensity controls and note Return
+        run: python3 ci/apply-r30.py
+      - name: Apply R30.1 left-edge Return and region colours
+        run: python3 ci/apply-r301.py
+      - name: Apply R30.2 last-note HOLD latch
+        run: python3 ci/apply-r302.py
+      - name: Apply R30.3 centre and edge Return modes
+        run: python3 ci/apply-r303.py
+      - name: Apply R30.4 host automation discoverability
+        run: python3 ci/apply-r304.py
+      - name: Apply R30.5 dedicated MP3 decoder and long file import
+        run: python3 ci/apply-r305.py
+      - name: Apply R30.6 dedicated working area trim and control labels
+        run: python3 ci/apply-r306.py
+      - name: Apply V1 release cleanup
+        run: python3 ci/apply-v1.py
+      - name: Apply V1.1 dual sample morph and start hold
+        run: python3 ci/apply-v11.py
+      - name: Apply V1.1.1 equal waveform panels and centred morph guide
+        run: python3 ci/apply-v111.py
+      - name: Apply V1.1.2 direct sample 2 Return routing
+        run: python3 ci/apply-v112.py
+      - name: Apply V1.1.3 instrument UI polish
+        run: python3 ci/apply-v113.py
+      - name: Apply V1.2 Explore and host automation
+        run: python3 ci/apply-v12.py
+      - name: Apply Explore instruction polish
+        run: python3 ci/apply-v12fix.py
+      - name: Apply V1.2.1 Dynamics family visual finish
+        run: python3 ci/apply-v121.py
+      - name: Apply V1.2.2 Sample 2 tuning
+        run: python3 ci/apply-v122.py
+      - name: Fix test diagnostic literal
+        run: python3 ci/apply-v122fix.py
+      - name: Apply V1.2.3 studio hardware visual finish
+        run: python3 ci/apply-v123.py
+      - name: Configure Intel and Apple Silicon
+        working-directory: DriftGranulist
+        run: cmake -S . -B build -G Xcode '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64' -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DGRANULIST_DSP_ONLY=OFF
+      - name: Compile universal VST3 and test executables
+        working-directory: DriftGranulist
+        run: cmake --build build --config Release --parallel 3 --target DriftGranulist_VST3 GranulistPreview granulist_mono_cloud
+      - name: Run DSP regression
+        working-directory: DriftGranulist
+        run: ctest --test-dir build -C Release --output-on-failure -R dsp_mono_cloud
+      - name: Validate architecture slices and prepare bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          bundle="DriftGranulist/build/DriftGranulist_artefacts/Release/VST3/Drift Granulist.vst3"
+          exe="$bundle/Contents/MacOS/Drift Granulist"
+          test -f "$exe"
+          lipo -info "$exe"
+          lipo -verify_arch arm64 x86_64 "$exe"
+          mkdir -p dist
+          ditto "$bundle" "dist/Drift Granulist.vst3"
+          codesign --force --deep --sign - "dist/Drift Granulist.vst3"
+          codesign --verify --deep --strict --verbose=2 "dist/Drift Granulist.vst3"
+          printf '%s\n' 'DRIFT GRANULIST V1.2.3' 'macOS universal VST3 (Intel and Apple Silicon)' '' 'Close your DAW. Copy the entire Drift Granulist.vst3 bundle to /Library/Audio/Plug-Ins/VST3 or ~/Library/Audio/Plug-Ins/VST3 and rescan VST3 plug-ins.' '' 'Ad hoc signed; not Apple notarized.' '' > dist/README.txt
+          sed -n '/Load WAV/,$p' DriftGranulist/README.txt >> dist/README.txt
+      - name: Test processor automation and editor
+        working-directory: DriftGranulist
+        shell: bash
+        run: |
+          set -euo pipefail
+          preview=$(find build/GranulistPreview_artefacts/Release -type f \( -name GranulistPreview -o -name 'Granulist Preview' \) -print -quit)
+          test -n "$preview"
+          "$preview" preview
+      - name: Validate in independent macOS host
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          asset=$(gh release view v1.0.4 --repo Tracktion/pluginval --json assets --jq '.assets[].name | select(test("mac|osx"; "i"))' | head -n 1)
+          test -n "$asset"
+          gh release download v1.0.4 --repo Tracktion/pluginval --pattern "$asset" --dir .
+          mkdir -p validator
+          ditto -x -k "$asset" validator
+          exe=$(find validator -type f -path '*/Contents/MacOS/pluginval' -print -quit)
+          test -n "$exe"
+          chmod +x "$exe"
+          xattr -cr validator || true
+          "$exe" --strictness-level 5 --validate "$PWD/dist/Drift Granulist.vst3"
+      - name: Package universal release preserving executable permissions
+        shell: bash
+        run: |
+          set -euo pipefail
+          ditto -c -k --sequesterRsrc dist Drift-Granulist-V1.2.3-macOS-Universal.zip
+          unzip -t Drift-Granulist-V1.2.3-macOS-Universal.zip
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Drift-Granulist-V1.2.3-macOS-Universal
+          path: Drift-Granulist-V1.2.3-macOS-Universal.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v6
+        if: always()
+        continue-on-error: true
+        with:
+          name: Granulist-V1.2.3-macOS-Editor-Previews
+          path: DriftGranulist/preview/*.png
+          if-no-files-found: warn
