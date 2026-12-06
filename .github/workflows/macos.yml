@@ -41,13 +41,24 @@ jobs:
           exe="$bundle/Contents/MacOS/Drift Granulist"
           test -f "$exe"
           lipo -info "$exe"
-          lipo -verify_arch arm64 x86_64 "$exe"
+          lipo "$exe" -verify_arch arm64 x86_64
           mkdir -p dist
           ditto "$bundle" "dist/Drift Granulist.vst3"
           codesign --force --deep --sign - "dist/Drift Granulist.vst3"
           codesign --verify --deep --strict --verbose=2 "dist/Drift Granulist.vst3"
           printf '%s\n' 'DRIFT GRANULIST V1.2.3' 'macOS universal VST3 (Intel and Apple Silicon)' '' 'Close your DAW. Copy the entire Drift Granulist.vst3 bundle to /Library/Audio/Plug-Ins/VST3 or ~/Library/Audio/Plug-Ins/VST3 and rescan VST3 plug-ins.' '' 'Ad hoc signed; not Apple notarized.' '' > dist/README.txt
           sed -n '/Load WAV/,$p' DriftGranulist/README.txt >> dist/README.txt
+      - name: Package universal release preserving executable permissions
+        shell: bash
+        run: |
+          set -euo pipefail
+          ditto -c -k --sequesterRsrc dist Drift-Granulist-V1.2.3-macOS-Universal.zip
+          unzip -t Drift-Granulist-V1.2.3-macOS-Universal.zip
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Drift-Granulist-V1.2.3-macOS-Universal
+          path: Drift-Granulist-V1.2.3-macOS-Universal.zip
+          if-no-files-found: error
       - name: Test processor automation and editor
         working-directory: DriftGranulist
         shell: bash
@@ -72,17 +83,6 @@ jobs:
           chmod +x "$exe"
           xattr -cr validator || true
           "$exe" --strictness-level 5 --validate "$PWD/dist/Drift Granulist.vst3"
-      - name: Package universal release preserving executable permissions
-        shell: bash
-        run: |
-          set -euo pipefail
-          ditto -c -k --sequesterRsrc dist Drift-Granulist-V1.2.3-macOS-Universal.zip
-          unzip -t Drift-Granulist-V1.2.3-macOS-Universal.zip
-      - uses: actions/upload-artifact@v6
-        with:
-          name: Drift-Granulist-V1.2.3-macOS-Universal
-          path: Drift-Granulist-V1.2.3-macOS-Universal.zip
-          if-no-files-found: error
       - uses: actions/upload-artifact@v6
         if: always()
         continue-on-error: true
