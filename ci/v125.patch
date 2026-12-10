@@ -1,0 +1,143 @@
+--- a/DriftGranulist/Source/MonoCloud.h
++++ b/DriftGranulist/Source/MonoCloud.h
+@@ -1,3 +1,4 @@
++#include <memory>
+ #pragma once
+ #include "GranulistDSP.h"
+ namespace drift {
+@@ -14,7 +15,18 @@
+   bool active()const{return sample&&age<len;}
+  };
+  std::array<Grain,16> grains{};std::array<float,4097> hann{};RegionGlide glide;RNG rng{42},fxRng{191};
+- bool pendingReturn=false,returnTravel=false,pinnedReturn=false;double holdRemaining=0;float travelWidth=.16f;int retireLength=1;std::array<float,6> fx{};std::array<float,2> phaseState{},colourLow{},colourHigh{};std::vector<Stereo> echo;size_t echoHead=0,echoValid=0;float phaseCoefficient=.4f,lowA=0,highA=0;
++ bool pendingReturn=false,returnTravel=false,pinnedReturn=false;double holdRemaining=0;float travelWidth=.16f;int retireLength=1;std::array<float,6> fx{};std::array<float,2> phaseState{};std::vector<Stereo> echo;size_t echoHead=0,echoValid=0;float phaseCoefficient=.4f;
++ std::unique_ptr<SpectralMemory> spectral;
++ bool spectralActive=false;
++ double echoPhase=0;
++ Stereo echoTap(double delay) const {
++  const auto whole=size_t(delay);
++  if(echoValid<=whole+1)return {};
++  const auto newer=(echoHead+echo.size()-whole)%echo.size();
++  const auto older=(newer+echo.size()-1)%echo.size();
++  const auto fraction=float(delay-whole);
++  return echo[newer]*(1-fraction)+echo[older]*fraction;
++ }
+  const Sample* lastSample=nullptr;double sr=48000,clock=0,age=0;float level=0,velocity=1,attackLevel=0,releaseStart=0,stageAge=0,ratio=1,ratioTarget=1,gain=1,pan=0,center=.5f,hz=7,seconds=.3f;
+  int stage=0,note=-1;bool gate=false;unsigned tick=0,emissions=0;float peak=0,sourceRatio=1,tuningRatio=1,tuningTarget=1,velocitySmooth=1;
+  float window(const Grain& g)const{float p=float(g.age)/std::max(1,g.len-1);float x=grainWindowPhase(p,g.fade);float f=x*4096;int i=std::min(4095,int(f));return grainWindowShape(x,g.shape,hann[i]+(hann[i+1]-hann[i])*(f-i));}
+@@ -41,8 +53,15 @@
+   auto b=p.source.region.widthMode?glide.bounds:RegionWindow{p.source.start,p.source.end};
+   int64_t lo=std::clamp<int64_t>(int64_t(std::floor(b.lo*s->l.size())),0,int64_t(s->l.size()-1));int64_t hi=std::clamp<int64_t>(int64_t(std::ceil(b.hi*s->l.size()))-1,lo,int64_t(s->l.size()-1));double span=double(hi-lo+1);
+   auto w=liveRegion(center,p.source.region.widthMode?glide.lastWidth:std::max(.001f,p.spray));const bool edge=returned&&p.returnEdge;double anchor=edge?w.lo:center;
+-  if(!edge&&!p.freeze&&!p.source.region.freeze){float amount=p.source.region.widthMode?std::max(.0f,p.spray):1.f;if(p.source.motionMode==9)amount=1;if(fx[3]>0&&!returned)amount=std::max(amount,fx[3]);anchor=std::clamp(center+double(rng.bipolar()*.5f*(w.hi-w.lo)*amount),double(w.lo),double(w.hi));}
++  if(!edge&&!p.freeze&&!p.source.region.freeze){float amount=p.source.region.widthMode?std::max(.0f,p.spray):1.f;if(p.source.motionMode==9)amount=1;anchor=std::clamp(center+double(rng.bipolar()*.5f*(w.hi-w.lo)*amount),double(w.lo),double(w.hi));}
+   if(!edge&&p.source.region.widthMode&&p.source.motionMode>=11&&p.source.motionMode<=13){Slot search=p.source;search.start=b.lo;search.end=b.hi;anchor=descriptorAnchor(*s,search,anchor,1,p.source.region.target,rng,w.lo,w.hi,p.source.motionMode);}
++  if(fx[3]>0 && !returned && !p.freeze && !p.source.region.freeze){
++   Slot region=p.source;
++   region.start=b.lo;
++   region.end=b.hi;
++   const int feature=(emissions%2==0)?11:13;
++   anchor=descriptorAnchor(*s,region,anchor,fx[3],p.source.region.target,fxRng,w.lo,w.hi,feature);
++  }
+   // Jitter never shortens below the overlap requirement. The rate clock remains exact.
+   float length=monoCloudLength(seconds*(1+.20f*p.jitter*rng.bipolar()),hz);int len=std::max(2,int(length*sr));double pitch=std::pow(2.,rng.bipolar()*p.pitchJitter/1200.);if(fx[1]>0)pitch*=std::pow(2.,fxRng.bipolar()*38.*fx[1]/1200.);
+   double speed=std::max(.0001,double(ratio)*sourceRatio*tuningRatio*s->rate/sr*pitch);double travel=speed*(len-1);double start=std::clamp(anchor*(span-1)-travel*.5,0.,std::max(0.,span-1-travel));
+@@ -59,8 +78,8 @@
+   float stereo=rng.bipolar()*p.panSpread;if(fx[1]>0)stereo=std::clamp(stereo+fxRng.bipolar()*.8f*fx[1],-1.f,1.f);g->panL=std::sqrt(std::max(0.f,1-stereo));g->panR=std::sqrt(std::max(0.f,1+stereo));g->fade=clamp(std::max(p.crossfade,.010f/length));g->shape=p.shape;g->anchor=float((lo+anchor*(span-1))/std::max<size_t>(1,s->l.size()-1));g->windowLo=float((lo+w.lo*(span-1))/std::max<size_t>(1,s->l.size()-1));g->windowHi=float((lo+w.hi*(span-1))/std::max<size_t>(1,s->l.size()-1));if(fx[2]>0)g->pulsePhase=fxRng.unit();++emissions;
+  }
+ public:
+- void prepare(double rate){sr=std::clamp(rate,8000.,192000.);(void)kernels();for(int i=0;i<=4096;++i){float v=std::sin(float(pi)*i/4096);hann[i]=v*v;}hann[0]=hann[4096]=0;retireLength=std::max(1,int(sr*.035));lowA=1-std::exp(float(-2*pi*450/sr));highA=1-std::exp(float(-2*pi*2800/sr));echo.assign(std::max<size_t>(1,size_t(sr*.137)),{});reset();}
+- void reset(){grains={};glide={};lastSample=nullptr;clock=age=0;level=stageAge=releaseStart=attackLevel=0;velocity=velocitySmooth=1;ratio=ratioTarget=1;sourceRatio=tuningRatio=tuningTarget=1;gain=1;pan=0;center=.5f;note=-1;gate=false;stage=0;tick=emissions=0;peak=0;pendingReturn=returnTravel=pinnedReturn=false;holdRemaining=0;travelWidth=.16f;fx={};phaseState={};colourLow={};colourHigh={};echoHead=echoValid=0;}
++ void prepare(double rate){sr=std::clamp(rate,8000.,192000.);(void)kernels();for(int i=0;i<=4096;++i){float v=std::sin(float(pi)*i/4096);hann[i]=v*v;}hann[0]=hann[4096]=0;retireLength=std::max(1,int(sr*.035));spectral=std::make_unique<SpectralMemory>();spectral->prepare(sr);echo.assign(std::max<size_t>(1,size_t(sr*.137)),{});reset();}
++ void reset(){grains={};glide={};lastSample=nullptr;clock=age=0;level=stageAge=releaseStart=attackLevel=0;velocity=velocitySmooth=1;ratio=ratioTarget=1;sourceRatio=tuningRatio=tuningTarget=1;gain=1;pan=0;center=.5f;note=-1;gate=false;stage=0;tick=emissions=0;peak=0;pendingReturn=returnTravel=pinnedReturn=false;holdRemaining=0;travelWidth=.16f;fx={};phaseState={};spectralActive=false;echoHead=echoValid=0;echoPhase=0;}
+  void setNote(int n,float v,int root,float bend=0,bool retrigger=false){if(n>=0){if(!gate||retrigger)pendingReturn=true;ratioTarget=float(std::pow(2.,(n-root+bend)/12.));velocity=clamp(v);if(!gate){if(level<=.00001f){grains={};ratio=ratioTarget;age=clock=0;glide={};lastSample=nullptr;}stage=0;stageAge=0;attackLevel=level;}note=n;gate=true;}else if(gate){gate=false;stage=3;stageAge=0;releaseStart=level;note=-1;pendingReturn=false;}}
+  // Start a temporary cloud at the existing musical envelope and pitch, without
+  // touching the original cloud or copying its grain pointers / delay storage.
+@@ -71,7 +90,7 @@
+  }
+  void panic(){pendingReturn=false;gate=false;stage=3;stageAge=0;releaseStart=level;note=-1;}
+  Stereo process(const MonoCloudParams& p){
+-  if(!gate&&level<=0){for(auto& g:grains)g.sample=nullptr;peak=0;echoValid=0;phaseState={};colourLow={};colourHigh={};return {};}
++  if(!gate&&level<=0){for(auto& g:grains)g.sample=nullptr;peak=0;echoValid=0;phaseState={};spectralActive=false;return {};}
+   float dt=float(1./sr);stageAge+=dt;
+   if(stage==0){float t=std::min(1.f,stageAge/std::max(.003f,p.amp.attack));level=attackLevel+(1-attackLevel)*t;if(t>=1){stage=1;stageAge=0;}}
+   else if(stage==1){float t=std::min(1.f,stageAge/std::max(.003f,p.amp.decay));level=1+(clamp(p.amp.sustain)-1)*t;if(t>=1)stage=2;}
+@@ -86,8 +105,27 @@
+   sum=sum*(1/std::max(.65f,weights));gain+=.002f*(p.source.gain-gain);pan+=.002f*(p.source.pan-pan);
+   // Optional intensity stages share the same grain stream. At zero, bypass exactly.
+   if(fx[0]>0){float a[]={sum.l,sum.r};for(int k=0;k<2;++k){float c=k?phaseCoefficient:-phaseCoefficient;float y=phaseState[k]-c*a[k];phaseState[k]=a[k]+c*y;a[k]+=fx[0]*.65f*(y-a[k]);}sum={a[0],a[1]};}
+-  if(fx[4]>0){float a[]={sum.l,sum.r};for(int k=0;k<2;++k){colourLow[k]+=lowA*(a[k]-colourLow[k]);colourHigh[k]+=highA*(a[k]-colourHigh[k]);float band=colourHigh[k]-colourLow[k];a[k]=a[k]*(1-.55f*fx[4])+band*(1.2f*fx[4]);}sum={a[0],a[1]};}
+-  if(fx[5]>0&&!echo.empty()){Stereo delayed=echoValid>=echo.size()?echo[echoHead]:Stereo{};float feedback=.63f*fx[5];echo[echoHead]={softLimit(sum.l+delayed.r*feedback),softLimit(sum.r+delayed.l*feedback)};echoHead=(echoHead+1)%echo.size();echoValid=std::min(echoValid+1,echo.size());sum={sum.l+delayed.l*fx[5]*.5f,sum.r+delayed.r*fx[5]*.5f};}else echoValid=0;
++  if(fx[4]>0){
++   if(!spectralActive){spectral->reset();spectralActive=true;}
++   auto held=spectral->tick(sum.l,sum.r,1.f,fx[4],0,0,true);
++   const float wet=.68f*fx[4];
++   sum=sum*(1-wet)+Stereo{held[0],held[1]}*wet;
++  }else spectralActive=false;
++  if(fx[5]>0 && !echo.empty()){
++   // Overlapping descending delay ramps pitch each feedback generation upward.
++   const double window=sr*.052;
++   const double other=std::fmod(echoPhase+.5,1.);
++   const float weight=hann[std::min(4096,int(echoPhase*4096))];
++   auto child=echoTap(sr*.065+(1-echoPhase)*window)*weight
++             +echoTap(sr*.065+(1-other)*window)*(1-weight);
++   echoPhase+=.259921/window;
++   if(echoPhase>=1)echoPhase-=1;
++   const float feedback=.72f*fx[5];
++   echo[echoHead]={softLimit(sum.l+child.r*feedback),softLimit(sum.r+child.l*feedback)};
++   echoHead=(echoHead+1)%echo.size();
++   echoValid=std::min(echoValid+1,echo.size());
++   sum=sum+child*(.68f*fx[5]);
++  }else echoValid=0;
+   velocitySmooth+=.002f*(velocity-velocitySmooth);sum={softLimit(sum.l*level*velocitySmooth*gain*p.master*std::sqrt(std::max(0.f,1-pan))),softLimit(sum.r*level*velocitySmooth*gain*p.master*std::sqrt(std::max(0.f,1+pan)))};peak=std::max(std::max(std::abs(sum.l),std::abs(sum.r)),peak*.9995f);age+=1./sr;holdRemaining=std::max(0.,holdRemaining-1./sr);return sum;
+  }
+  void stampSamples(uint64_t epoch)const{for(auto& g:grains)if(g.active())g.sample->use.epoch.store(epoch,std::memory_order_relaxed);}
+--- a/DriftGranulist/Source/MonoEditor.h
++++ b/DriftGranulist/Source/MonoEditor.h
+@@ -17,7 +17,7 @@
+   motion.addItem("Fixed / manual",1);for(int i=2;i<10;++i)motion.addItem(drift::regionMotions[i],i+1);motion.setSelectedId(1,dontSendNotification);motion.onChange=[this]{int m=motion.getSelectedId()-1;if(m<=1){p.set("regionMotion0",5);p.set("sourceMotion0",1);}else{p.set("regionMotion0",0);p.set("sourceMotion0",float(m));}};
+   motionCycleLabel.setText("MOTION CYCLE",dontSendNotification);grainSyncLabel.setText("GRAIN SYNC",dontSendNotification);for(auto* label:{&motionCycleLabel,&grainSyncLabel}){label->setFont(Font(FontOptions(10.f)));label->setColour(Label::textColourId,Colour(0xffb3c2c5));label->setJustificationType(Justification::centredLeft);}motionCycle.setTooltip("Duration of automatic source motion when DAW sync is active; irrelevant in Manual or Return.");sync.setTooltip("Synchronize individual grain length to a musical division, or choose Free for seconds.");motionClock.addItem("Note age",1);motionClock.addItem("DAW sync",2);clockA=std::make_unique<AP::ComboBoxAttachment>(p.state,"regionSync0",motionClock);for(int i=0;i<int(std::size(drift::morphCycles));++i)motionCycle.addItem(drift::morphCycles[i],i+1);cycleA=std::make_unique<AP::ComboBoxAttachment>(p.state,"regionCycle0",motionCycle);
+   for(int i=0;i<11;++i)sync.addItem(drift::grainSyncNames[i],i+1);syncA=std::make_unique<AP::ComboBoxAttachment>(p.state,beid(0,0,"grainSync"),sync);
+-  const char* descriptions[]={"Swirling stereo phase displacement, blended into the grain cloud.","Detunes and spreads existing grains without adding voices.","Pulses the amplitude inside every grain, without changing the grain clock.","Scatters extraction points across the selected region.","Spectral colour: emphasises the midrange and softens the extremes.","Short cross-feedback echoes from the same grain stream."};
++  const char* descriptions[]={"Swirling stereo phase displacement, blended into the grain cloud.","Detunes and spreads existing grains without adding voices.","Pulses the amplitude inside every grain, without changing the grain clock.","Interleaves attacks and pitched fragments inside the current region.","Blends spectral memory into the grains. Turn fully up to freeze a spectrum.","Feeds pitch-shifted fragments back into a rising stereo cascade."};
+   for(int i=0;i<6;++i){add(intensity,id("intensity",i),engineNames[i]);intensity.back()->s.setTooltip(descriptions[i]);}
+   auto k=[&](String key){return beid(0,0,key);};add(grain,k("cloud1"),"RATE");add(grain,k("p0"),"GRAIN LENGTH");add(grain,"regionCenter0","POSITION");add(grain,"regionWidth0","REGION WIDTH");add(grain,k("cloud2"),"SPRAY");add(grain,"pitch0","PITCH");
+   grain[1]->s.setColour(Slider::rotarySliderFillColourId,GranulistLook::brass);grain[5]->s.setColour(Slider::rotarySliderFillColourId,Colour(0xffc4a4b6));
+@@ -69,13 +69,24 @@
+   // Same orange five-bar brand mark and condensed wordmark as Drift Dynamics.
+   g.setColour(GranulistLook::orange);for(int i=0;i<5;++i){const float hh=float(i==2?24:i==1||i==3?15:7);g.fillRoundedRectangle(20.f+i*5.f,27.f-hh*.5f,2.5f,hh,1.25f);}
+   g.setColour(GranulistLook::text);g.setFont(Font(FontOptions(22.f,Font::bold)).withHorizontalScale(.86f));g.drawText("DRIFT GRANULIST",52,5,260,29,Justification::centredLeft);
+-  g.setColour(GranulistLook::fine);g.setFont(Font(FontOptions(10.f)));g.drawText("DRIFTSIGNAL   /   1.2.3",53,34,260,14,Justification::centredLeft);
++  g.setColour(GranulistLook::fine);g.setFont(Font(FontOptions(10.f)));g.drawText("DRIFTSIGNAL   /   1.2.5",53,34,260,14,Justification::centredLeft);
+   g.setColour(Colour(0xff333335));g.drawHorizontalLine(57,14,getWidth()-14);
+   for(auto q:{wavePanel,corePanel,voicePanel,intensityPanel})GranulistLook::well(g,q.toFloat(),4.f);
+   g.setColour(GranulistLook::fine);g.setFont(Font(FontOptions(11.5f)));
+-  g.drawFittedText("01 / SAMPLES & REGIONS",wavePanel.reduced(12).removeFromTop(24).withWidth(std::max(1,wavePanel.getWidth()-700)),Justification::centredLeft,1,.76f);
+-  g.drawText("02 / INTENSITY  /  SIX OPTIONAL TEXTURES",intensityPanel.reduced(10,4).removeFromTop(16),Justification::centredLeft);
+-  g.drawText("04 / VOICE & ENVELOPE",voicePanel.reduced(12).removeFromTop(23),Justification::centredLeft);
++  g.drawFittedText("SAMPLES & REGIONS",wavePanel.reduced(12).removeFromTop(24).withWidth(std::max(1,wavePanel.getWidth()-700)),Justification::centredLeft,1,.76f);
++  auto tiles=intensityPanel.reduced(10,4);
++  tiles.removeFromTop(18);
++  for(int i=0;i<6;++i){
++   auto tile=tiles.removeFromLeft(tiles.getWidth()/(6-i)).reduced(2,0).toFloat();
++   auto accent=i==3?Colour(0xffefb875):i==4?Colour(0xffbd9ce4):i==5?Colour(0xff82cabb):Colour(0xff85979e);
++   g.setColour(accent.withAlpha(.065f));
++   g.fillRoundedRectangle(tile,4.f);
++   g.setColour(accent);
++   g.fillRoundedRectangle(tile.getX()+6,tile.getY()+3,tile.getWidth()-12,2.f,1.f);
++  }
++  g.setColour(GranulistLook::text);
++  g.drawText("TEXTURES",intensityPanel.reduced(10,4).removeFromTop(16),Justification::centredLeft);
++  g.drawText("VOICE & ENVELOPE",voicePanel.reduced(12).removeFromTop(23),Justification::centredLeft);
+   // The bridge is a permanent visual instruction, centred between the waveforms.
+   // Its vertical glyph mirrors the physical drag gesture; the bar shows the live audio blend.
+   const bool dual=p.samples[0].load()&&p.samples[1].load();
+@@ -101,7 +112,7 @@
+   g.setColour(GranulistLook::fine.withAlpha(.13f));g.drawHorizontalLine(explorePanel.getY(),explorePanel.getX()+5,explorePanel.getRight()-5);
+   const auto violet=Colour(0xffc49af7);auto eg=exploreGuide.reduced(4,1);g.setColour(violet.withAlpha(.95f));g.setFont(Font(FontOptions(11.f)));g.drawFittedText(p.v("exploreActive")>.5f?"EXPLORE  /  ACTIVE":"EXPLORE  /  RIGHT CLICK",eg.removeFromTop(17),Justification::centredLeft,1);g.setFont(Font(FontOptions(9.5f)));g.setColour(Colour(0xffb3c2c5));g.drawFittedText("HOLD TO EXPLORE  /  RELEASE TO RETURN",eg,Justification::centredLeft,1);
+   auto graph=grainGraph.toFloat().reduced(2);GranulistLook::screen(g,graph);auto title=graph.removeFromTop(21);float hz=drift::cloudRate(p.v(beid(0,0,"cloud1"))),len=drift::monoCloudLength(drift::grainSeconds(p.v(beid(0,0,"p0")),int(p.v(beid(0,0,"grainSync"))),p.hostBpm.load()),hz);
+-  g.setColour(Colour(0xffb3c2c5));g.drawText("03 / CONTINUOUS OVERLAP",title.removeFromLeft(200).toNearestInt().reduced(6,0),Justification::centredLeft);g.drawText(String(hz,1)+" Hz   /   "+String(len*1000,0)+" ms effective   /   "+String(p.liveGrains.load())+" grains",title.toNearestInt().reduced(5,0),Justification::centredRight);
++  g.setColour(Colour(0xffb3c2c5));g.drawText("GRAIN OVERLAP",title.removeFromLeft(200).toNearestInt().reduced(6,0),Justification::centredLeft);g.drawText(String(hz,1)+" Hz   /   "+String(len*1000,0)+" ms effective   /   "+String(p.liveGrains.load())+" grains",title.toNearestInt().reduced(5,0),Justification::centredRight);
+   graph.reduce(7,4);float span=std::max(len*1.25f,3.5f/hz);Graphics::ScopedSaveState clip(g);g.reduceClipRegion(graph.toNearestInt());for(int i=-6;i<7;++i){Path path;for(int j=0;j<=64;++j){float t=j/64.f,x=graph.getX()+(i/hz+t*len)/span*graph.getWidth(),y=graph.getBottom()-drift::grainWindowPreview(t,p.v(beid(0,0,"cloud5")),p.v(beid(0,0,"grainCrossfade")))*graph.getHeight();if(j==0)path.startNewSubPath(x,y);else path.lineTo(x,y);}g.setColour(Colour(i%2==0?0xff8be4e9:0xffffb646).withAlpha(.85f));g.strokePath(path,PathStrokeType(1.1f));}
+  }
+ };

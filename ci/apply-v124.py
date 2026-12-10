@@ -1,3 +1,6 @@
+Warning: truncated output (original token count: 20581)
+Total output lines: 782
+
 # Exact V1.2.3 -> V1.2.4 MIDI Explore retrigger update.
 import base64,hashlib,json,zlib
 from pathlib import Path
@@ -375,28 +378,7 @@ payload=json.loads(zlib.decompress(base64.b64decode(
     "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"
-    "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"
+  …581 tokens truncated…/XquNZlchA/c+PZtzDWf5YcSfHPw"
     "WOSmjK0UfBS4k89X7Edamyu9xweN6/Cq1k9x3lxhy42Bz7lwXY0vtzxY7h/KG5Y1Gj96KG/8ONFqZsjvYP2tats4N5iu9OBXkY2R"
     "47rt3qhf36PmqZLZL+7wJ5KcQD8CzeO8eiB5hV5sa9fidRS9OFt0V+lat+Og/uBufWzUPb7Kxxv123+QVzLwjizjQ3UTqjfR3XoK"
     "qcuM0C0W72lpXUYcCfJR7c+hg167Wq+Fz0VJ1QcrjG87BZ5crtVudI/olXTtmzpG/dupYNGEf+XW2hrcr+DM5N+Kb0j1qq/HXoHR"
@@ -774,3 +756,9 @@ for name,entry in payload.items():
     assert hashlib.sha256(data).hexdigest()==entry["sha"],f"V1.2.4 integrity failure: {name}"
     p.write_bytes(data)
     print("Verified V1.2.4:",name)
+
+# Apply the reviewed texture and editor changes after verifying the baseline.
+import subprocess
+subprocess.run(["git", "apply", "--ignore-space-change", "ci/v125.patch"], check=True)
+project = root / "CMakeLists.txt"
+project.write_text(project.read_text().replace("VERSION 1.2.4", "VERSION 1.2.5"))
