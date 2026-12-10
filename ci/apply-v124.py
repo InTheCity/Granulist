@@ -778,5 +778,6 @@ for name,entry in payload.items():
 # Apply the reviewed texture and editor changes after verifying the baseline.
 import subprocess
 subprocess.run(["git", "apply", "--ignore-space-change", "ci/v125.patch"], check=True)
+subprocess.run(["git", "apply", "--ignore-space-change", "ci/v126.patch"], check=True)
 project = root / "CMakeLists.txt"
-project.write_text(project.read_text().replace("VERSION 1.2.4", "VERSION 1.2.5"))
+project.write_text(project.read_text().replace("VERSION 1.2.4", "VERSION 1.2.6"))
