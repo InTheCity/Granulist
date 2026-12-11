@@ -12,21 +12,12 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v5
-        with:
-          name: Drift-Granulist-V1.2.4-Source
-          github-token: ${{ github.token }}
-          run-id: 48450049488
-          path: source-package
-      - name: Extract exact V1.2.6 source and apply V1.2.8 fix
-        shell: bash
+      - name: Reconstruct current sources
+        run: python3 ci/reconstruct.py
+      - name: Exercise opt-in effects and voice allocation
         run: |
-          unzip -oq source-package/Drift-Granulist-V1.2.4-Complete-Source.zip
-          test -f DriftGranulist/Source/Plugin.cpp
-          python3 ci/apply-v127.py
-          python3 ci/apply-v128.py
-          grep -q 'VERSION 1.2.8' DriftGranulist/CMakeLists.txt
-          shasum -a 256 DriftGranulist/Source/Plugin.cpp
+          clang++ -std=c++17 -O2 ci/performance_test.cpp -o /tmp/granulist-check
+          /tmp/granulist-check
       - name: Configure Intel and Apple Silicon
         working-directory: DriftGranulist
         run: cmake -S . -B build -G Xcode '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64' -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DGRANULIST_DSP_ONLY=OFF
@@ -49,18 +40,18 @@ jobs:
           ditto "$bundle" "dist/Drift Granulist.vst3"
           codesign --force --deep --sign - "dist/Drift Granulist.vst3"
           codesign --verify --deep --strict --verbose=2 "dist/Drift Granulist.vst3"
-          printf '%s\n' 'DRIFT GRANULIST V1.2.8' 'macOS universal VST3 (Intel and Apple Silicon)' '' 'Close your DAW. Copy the entire Drift Granulist.vst3 bundle to /Library/Audio/Plug-Ins/VST3 or ~/Library/Audio/Plug-Ins/VST3 and rescan VST3 plug-ins.' '' 'Ad hoc signed; not Apple notarized.' '' > dist/README.txt
+          printf '%s\n' 'DRIFT GRANULIST V1.3.0' 'macOS universal VST3 (Intel and Apple Silicon)' '' 'Close your DAW. Copy the entire Drift Granulist.vst3 bundle to /Library/Audio/Plug-Ins/VST3 or ~/Library/Audio/Plug-Ins/VST3 and rescan VST3 plug-ins.' '' 'Ad hoc signed; not Apple notarized.' '' > dist/README.txt
           sed -n '/Load WAV/,$p' DriftGranulist/README.txt >> dist/README.txt
       - name: Package universal release preserving executable permissions
         shell: bash
         run: |
           set -euo pipefail
-          ditto -c -k --sequesterRsrc dist Drift-Granulist-V1.2.8-macOS-Universal.zip
-          unzip -t Drift-Granulist-V1.2.8-macOS-Universal.zip
+          ditto -c -k --sequesterRsrc dist Drift-Granulist-V1.3.0-macOS-Universal.zip
+          unzip -t Drift-Granulist-V1.3.0-macOS-Universal.zip
       - uses: actions/upload-artifact@v6
         with:
-          name: Drift-Granulist-V1.2.8-macOS-Universal
-          path: Drift-Granulist-V1.2.8-macOS-Universal.zip
+          name: Drift-Granulist-V1.3.0-macOS-Universal
+          path: Drift-Granulist-V1.3.0-macOS-Universal.zip
           if-no-files-found: error
       - name: Test processor automation and editor
         working-directory: DriftGranulist
@@ -90,6 +81,6 @@ jobs:
         if: always()
         continue-on-error: true
         with:
-          name: Granulist-V1.2.8-macOS-Editor-Previews
+          name: Granulist-V1.3.0-macOS-Editor-Previews
           path: DriftGranulist/preview/*.png
           if-no-files-found: warn
