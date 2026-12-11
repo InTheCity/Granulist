@@ -9,7 +9,7 @@ with ZipFile("Drift_Granulist_V03_R4_COMPLETE_SOURCE.zip") as archive:
     archive.extractall()
 workflow = pathlib.Path(".github/workflows/build.yml").read_text()
 steps = re.findall(r"run: python (ci/apply-[\w]+\.py)", workflow)
-assert steps[-1] == "ci/apply-v130.py"
+assert steps[-1] == "ci/apply-v2.py"
 original = pathlib.Path.open
 def windows_open(path, mode="r", *args, **kwargs):
     if mode in ("w", "a"):
