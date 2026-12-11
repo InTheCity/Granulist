@@ -42,18 +42,18 @@ jobs:
           ditto "$bundle" "dist/Drift Granulist.vst3"
           codesign --force --deep --sign - "dist/Drift Granulist.vst3"
           codesign --verify --deep --strict --verbose=2 "dist/Drift Granulist.vst3"
-          printf '%s\n' 'DRIFT GRANULIST V1.3.0' 'macOS universal VST3 (Intel and Apple Silicon)' '' 'Close your DAW. Copy the entire Drift Granulist.vst3 bundle to /Library/Audio/Plug-Ins/VST3 or ~/Library/Audio/Plug-Ins/VST3 and rescan VST3 plug-ins.' '' 'Ad hoc signed; not Apple notarized.' '' > dist/README.txt
+          printf '%s\n' 'DRIFT GRANULIST V2.0.0' 'macOS universal VST3 (Intel and Apple Silicon)' '' 'Close your DAW. Copy the entire Drift Granulist.vst3 bundle to /Library/Audio/Plug-Ins/VST3 or ~/Library/Audio/Plug-Ins/VST3 and rescan VST3 plug-ins.' '' 'Ad hoc signed; not Apple notarized.' '' > dist/README.txt
           sed -n '/Load WAV/,$p' DriftGranulist/README.txt >> dist/README.txt
       - name: Package universal release preserving executable permissions
         shell: bash
         run: |
           set -euo pipefail
-          ditto -c -k --sequesterRsrc dist Drift-Granulist-V1.3.0-macOS-Universal.zip
-          unzip -t Drift-Granulist-V1.3.0-macOS-Universal.zip
+          ditto -c -k --sequesterRsrc dist Drift-Granulist-V2.0.0-macOS-Universal.zip
+          unzip -t Drift-Granulist-V2.0.0-macOS-Universal.zip
       - uses: actions/upload-artifact@v6
         with:
-          name: Drift-Granulist-V1.3.0-macOS-Universal
-          path: Drift-Granulist-V1.3.0-macOS-Universal.zip
+          name: Drift-Granulist-V2.0.0-macOS-Universal
+          path: Drift-Granulist-V2.0.0-macOS-Universal.zip
           if-no-files-found: error
       - name: Test processor automation and editor
         working-directory: DriftGranulist
@@ -83,6 +83,6 @@ jobs:
         if: always()
         continue-on-error: true
         with:
-          name: Granulist-V1.3.0-macOS-Editor-Previews
+          name: Granulist-V2.0.0-macOS-Editor-Previews
           path: DriftGranulist/preview/*.png
           if-no-files-found: warn
