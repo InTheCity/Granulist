@@ -157,3 +157,10 @@ plug('   if(poly)out=quartet->render(c,c2,e1,e2,basePosition,blendTarget,morphSe
     if(!poly&&polyMix==0)quartet->reset();
    }''')
 plug('if(poly)quartet->stamp','if(poly||polyMix>0)quartet->stamp')
+edit("Tests/editor_preview.cpp",'liveCount<30||liveCount>80','liveCount!=84')
+edit("Tests/editor_preview.cpp",' // Real knob attachment', ''' for(auto key:{"polyFour","iceMix","shineMix","tapMix"}){
+  auto* param=p->state.getParameter(key);
+  if(!param||!param->isAutomatable()||p->v(key)!=0.f)return 105;
+ }
+ // Real knob attachment''')
+edit("Tests/editor_preview.cpp","Granulist-V1.2.4-Empty.png","Granulist-V1.3.0-Empty.png")
