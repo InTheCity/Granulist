@@ -88,6 +88,8 @@ on:
       - 'ci/apply-v124.py'
       - 'ci/apply-v127.py'
       - 'ci/apply-v128.py'
+      - 'ci/apply-v130.py'
+      - 'ci/Performance.h'
   workflow_dispatch:
 permissions:
   contents: read
@@ -184,17 +186,19 @@ jobs:
         run: python ci/apply-v123.py
       - name: Apply V1.2.4 MIDI START priority during Explore
         run: python ci/apply-v124.py
-      - name: Remove hover instruction popups for V1.2.8
+      - name: Remove hover instruction popups for V1.3.0
         run: python ci/apply-v127.py
       - name: Waveform precision and time display
         run: python ci/apply-v128.py
+      - name: Add opt-in performance controls
+        run: python ci/apply-v130.py
       - name: Package exact reconstructed source
         shell: pwsh
-        run: Compress-Archive -Path DriftGranulist -DestinationPath Drift-Granulist-V1.2.8-Complete-Source.zip -Force
+        run: Compress-Archive -Path DriftGranulist -DestinationPath Drift-Granulist-V1.3.0-Complete-Source.zip -Force
       - uses: actions/upload-artifact@v6
         with:
-          name: Drift-Granulist-V1.2.8-Source
-          path: Drift-Granulist-V1.2.8-Complete-Source.zip
+          name: Drift-Granulist-V1.3.0-Source
+          path: Drift-Granulist-V1.3.0-Complete-Source.zip
           if-no-files-found: error
       - name: Fetch independent host validator before compilation
         shell: pwsh
@@ -259,13 +263,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v6
         with:
-          name: Drift-Granulist-V1.2.8-Windows-x64
+          name: Drift-Granulist-V1.3.0-Windows-x64
           path: dist/
           if-no-files-found: error
       - uses: actions/upload-artifact@v6
         if: always()
         continue-on-error: true
         with:
-          name: Granulist-V1.2.8-Editor-Previews
+          name: Granulist-V1.3.0-Editor-Previews
           path: DriftGranulist/preview/*.png
           if-no-files-found: warn
