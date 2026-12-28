@@ -14,13 +14,19 @@ static int checkStagedPlugin(juce::File bundle,const juce::MemoryBlock& recipe){
  MemoryBlock blob;AudioProcessor::copyXmlToBinary(hostState,blob);
  constexpr double rate=48000.;
  constexpr int size=256;
- for(auto control:{"Main Mosaic","Main Spectra","Main Synth voice"}){
+ for(auto control:{"Main Mosaic","Main Spectra","Main Synth voice","Main Voicing edition","Main Lane 1 voice"}){
   std::unique_ptr<AudioPluginInstance> plugs[2];
   String error;
   for(auto& plug:plugs){
    plug=format.createInstanceFromDescription(*list[0],rate,size,error);
    if(!plug){std::cerr<<error.toStdString()<<std::endl;return 61;}
    plug->setStateInformation(blob.getData(),int(blob.getSize()));
+   if(String(control)=="Main Lane 1 voice"){
+    for(auto* hostParam:plug->getParameters()){
+     if(hostParam->getName(128)=="Main Voicing edition")hostParam->setValueNotifyingHost(1);
+     if(hostParam->getName(128)=="Main Lane 1 voice")hostParam->setValueNotifyingHost(0);
+    }
+   }
    plug->prepareToPlay(rate,size);
   }
   AudioProcessorParameter* param=nullptr;
@@ -205,7 +211,33 @@ int main(int argc,char** argv){
   auto output=dir.getChildFile("Forge-"+juce::String(i)+".png").createOutputStream();
   if(!output||!juce::PNGImageFormat().writeImageToStream(image,*output))return 88;
  }
- ui->browseSounds(false);ui->tabs[0].onClick();p->set(b+Finder,1);
+ ui->browseSounds(false);ui->tabs[0].onClick();ui->choose(0);
+ if(ui->boundModel!=10||!ui->laneVoice[0].isVisible()||ui->fields[16].name!="Lane blend")return 90;
+ auto savedTone=val(LocalStart+LocalTone);
+ ui->fields[17].dial.setValue(.27,juce::sendNotificationSync);
+ if(std::abs(val(LocalStart+LocalTone)-.27f)>.001f)return 91;
+ p->set(b+LocalStart+LocalTone,savedTone);
+ auto picture=ui->createComponentSnapshot(ui->getLocalBounds());
+ auto panelFile=dir.getChildFile("Forge-15.png").createOutputStream();
+ if(!panelFile||!juce::PNGImageFormat().writeImageToStream(picture,*panelFile))return 92;
+ panelFile.reset();
+ // Play an actual lane drag through the editor and undo it on mouse release.
+ p->synth.panic();ui->pick(124);p->set(2*studio::Count+Hybrid,0);
+ p->set(2*studio::Count+Level,1.5f);p->set(b+PlayFeel,3);
+ p->set(b+ScrubGlide,.12f);p->set(b+ScrubFade,.085f);
+ juce::MidiBuffer heldKey;heldKey.addEvent(juce::MidiMessage::noteOn(1,48,.8f),0);
+ juce::AudioBuffer<float> firstBlock(2,256);p->processBlock(firstBlock,heldKey);
+ auto touchA=pointer(2,.21f,.54f,right),touchB=pointer(2,.31f,.54f,right);
+ ui->mouseDown(touchA);act(32);ui->mouseDrag(touchB);act(22);
+ auto& scrub=p->synth.voice[0].scrub[2];
+ if(val(Touch+2)<.5f||scrub.x<.25f||scrub.x>.30f)return 93;
+ auto touchC=pointer(2,.86f,.54f,right);ui->mouseDrag(touchC);act(2);
+ if(scrub.remaining<.7f||scrub.x<.8f)return 94;
+ ui->mouseUp(touchC);act(46);
+ if(val(Touch+2)>.5f||scrub.remaining>0||scrub.x>=0)return 95;
+ std::cout<<"Passed real mouse scrub, jump and release on Quiet Mouths and per-lane Pad editing"<<std::endl;
+ juce::MidiBuffer lift;lift.addEvent(juce::MidiMessage::noteOff(1,48),0);
+ p->processBlock(firstBlock,lift);p->set(b+Finder,1);
  ui->editionButton.onClick();ui->pick(0);
  p->set(b+PlayFeel,1);
  std::cout<<"Style lock, Follow preset, 800 lane voices, Deep FM filter and minimum layout passed"<<std::endl;
@@ -287,7 +319,7 @@ int main(int argc,char** argv){
   auto dry=std::make_unique<studio::Instrument>(),wet=std::make_unique<studio::Instrument>();
   for(auto* test:{dry.get(),wet.get()}){
    test->setRateAndBufferSizeDetails(48000,256);test->prepareToPlay(48000,256);
-   test->selectSound(0);
+   test->set(b+Enhanced,0);test->set(b+MatchStyle,0);test->selectSound(0);
    for(int lane=0;lane<2;lane++){
     test->install(lane,p->samples[lane],"");
     test->set(lane*studio::Count+Engine,2);

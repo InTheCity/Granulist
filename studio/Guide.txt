@@ -57,6 +57,11 @@ the touch positions are available as host automation parameters.
 
 VOICES
 
+Click a waveform to select its lane. When an individual synth is assigned,
+the Pad voice menu and Shape synth controls follow that lane. Select Main
+in VOICES to use the shared Pad menu. Deep FM routing, ratio and feedback
+are in VOICES. Motion Hz, Foundation and Bloom remain shared.
+
 The Synth fader beside each waveform controls how much of its sound comes
 from synthesis. At zero you hear that lane's sample engine, which can also
 be a wavetable. Blend inside VOICES mixes the selected voice with Classic

@@ -521,7 +521,13 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
  TextButton tabs[10],store[4],reset,matchAll,autoLoad,hold,balanceButton;
  ComboBox key,styles;
  Slider seekFade;
- ComboBox voiceMenu;
+ ComboBox voiceMenu,laneVoice[4];
+ std::unique_ptr<State::ComboBoxAttachment> laneAttachment[4];
+ int boundModel=-1;
+ int padModel()const{
+  if(value(base+Enhanced)<.5f)return 0;
+  return int(value(base+LocalStart+slot*LocalCount));
+ }
  TextButton detail;
  bool voicing=false;
  std::unique_ptr<State::SliderAttachment> fadeLink;
@@ -855,7 +861,15 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   };
   menu(motionMenu,SeekMotion,motionLink);menu(widthMenu,WidthLaw,widthLink);menu(clickMenu,ClickKeys,clickLink);
   menu(voiceMenu,VoiceModel,voiceLink);
-  button(detail,"Shape synth",[this]{voicing=!voicing;bind();});
+  for(int i=0;i<4;i++){
+   menu(laneVoice[i],LocalStart+i*LocalCount,laneAttachment[i]);
+   laneVoice[i].setColour(ComboBox::textColourId,accents[i]);
+  }
+  button(detail,"Shape synth",[this]{
+   if(boundModel==1&&!voicing)page=9;
+   else voicing=!voicing;
+   bind();
+  });
   menu(pairMenu,SpectraPair,pairLink);
   menu(tileStyle,TileMode,tileStyleLink);menu(glassStyle,GlassMode,glassStyleLink);
   menu(units,ReturnUnit,unitsLink);
@@ -1001,6 +1015,7 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
    for(int i=0;i<8;i++)fields[i].name=tone?String(labels[i]):String("Macro ")+String(i+1);
   }
   int mode=int(value(slot*Count+Engine));
+  if(page==0&&boundModel!=padModel())bind();
   if(lastMode!=mode){lastMode=mode;updateFields();}
   bool blend=value(4*Count+BlendXY)>.5f;
   xySources.setButtonText(blend?"Blend on":"Blend sources");
@@ -1091,8 +1106,10 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
    tabs[i].setColour(TextButton::textColourOffId,i==page?ink:mute);
    tabs[i].setColour(TextButton::buttonColourId,i==page?c:panel);
   }
-  detail.setVisible(page==0);voiceMenu.setVisible(page==0);
-  detail.setButtonText(voicing?"Layer controls":"Shape synth");
+  boundModel=padModel();
+  detail.setVisible(page==0);voiceMenu.setVisible(page==0&&boundModel==0);
+  for(int i=0;i<4;i++)laneVoice[i].setVisible(page==0&&i==slot&&boundModel>0);
+  detail.setButtonText(voicing?"Layer controls":boundModel==1?"Voice rack":"Shape synth");
   colourPad.setVisible(page==6);xySources.setVisible(page==6);rackPage.setVisible(page==5);rackPage.setButtonText(inserts?"Master":"Inserts");
   bandMenu.setVisible(page==3);record.setVisible(page==6);loop.setVisible(page==6);duration.setVisible(page==6);
   reset.setVisible(page==2||page==3);reset.setButtonText(page==2?"Reset path":"Reset mask");
@@ -1112,13 +1129,28 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
    }
    if(page==0&&i>=8)j=b+(i<16?amp[i-8]:padEnd[i-16]);
    if(page==0&&i>=22)j=g+(i==22?Bloom:BloomTime);
-   if(page==0&&voicing&&i>=16)j=i==23?g+Bloom:g+VoiceDepth+i-16;
+   if(page==0&&voicing&&i>=16){
+    j=i==23?g+Bloom:g+VoiceDepth+i-16;
+    if(boundModel>1){
+     int start=g+LocalStart+slot*LocalCount;
+     int map[]={start+LocalBlend,start+LocalTone,start+LocalShape,start+LocalMotion,g+VoiceRate,start+LocalWidth,g+VoiceBody,g+Bloom};
+     j=map[i-16];
+    }else if(boundModel==1){
+     int map[]={b+Engine,b+Depth,b+Speed,b+Size,b+Rate,b+Spread,g+Bloom,g+BloomTime};
+     j=map[i-16];
+    }
+   }
    if((page==7||page==3)&&i<8)j=b+sourceRow[i];
    if(page==4)j=b+Routes+3*(i%8)+i/8;
    if(page==5&&inserts)j=g+Insert+i;
    if(page==7&&i>=13)if(i<=15)j=i==13?b+Pan:i==14?g+RecipeGain:b+Spread;
    fields[i].bind(proc,graph()&&i>=16?-1:j,c);
    if(j==b+Travel&&!graph())fields[i].name="Lane motion";
+   if(page==0&&voicing&&boundModel>1&&i>=16){
+    const char* shapes[]={"","","Pulse","Formant","Ratios","Detune","Stretch","Free pitch","Bend","Vowel","Balance"};
+    const char* names[]={"Lane blend","Tone",shapes[boundModel],"Motion","Motion Hz","Width","Foundation","Bloom"};
+    fields[i].name=String(names[i-16]);
+   }
    if(page==8&&(i==12||i==13)){
     auto& dial=fields[i].dial;
     dial.textFromValueFunction=waitTime.textFromValueFunction;
@@ -1178,6 +1210,7 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   voicesPanel.setBounds(16,top+32,w-32,h-91-top);
   int y=top+35;
   balanceButton.setVisible(page==0);balanceButton.setBounds(w-107,y,85,25);
+  for(auto& box:laneVoice)box.setBounds(w-365,y,126,25);
   voiceMenu.setBounds(w-365,y,126,25);detail.setBounds(w-231,y,116,25);
   for(int i=0;i<4;i++)store[i].setBounds(w-322+76*i,y,72,24);
   xySources.setBounds(416,y,110,24);colourPad.setBounds(532,y,87,24);
@@ -1505,7 +1538,8 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   }
   if(page==0&&value(base+Enhanced)>.5f&&value(base+LocalStart+slot*LocalCount)>0){
    int id=int(value(base+LocalStart+slot*LocalCount));
-   hints[0]=String(schema[base+LocalStart].items[id])+"   /   Edit the four synth voices in VOICES.";
+   hints[0]="Lane "+String(slot+1)+"   /   "+String(schema[base+LocalStart].items[id])+
+    (id==10?"     FM routing, ratio and feedback in VOICES":id==1?"     Classic uses the top row. More choices in VOICES":"     Shape synth edits this lane. VOICES shows all four.");
   }
   if(seekOn&&(hoverGrip||boxDrag)){
    int id=boxDrag?boxDrag:hoverGrip;
