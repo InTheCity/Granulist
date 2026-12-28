@@ -745,7 +745,7 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   const ScopedLock guard(proc.getCallbackLock());return proc.samples[i];
  }
  void choose(int i){slot=i;status.clear();bind();}
- void browse(int i){
+ void browseSource(int i){
   choose(i);
   chooser=std::make_unique<FileChooser>("Load audio",File(),"*.wav;*.aif;*.aiff;*.mp3;*.flac;*.ogg");
   Component::SafePointer<Editor> safe(this);
@@ -897,7 +897,7 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   for(int i=0;i<4;i++){
    auto& r=rows[i];int b=i*Count;
    button(r.pin,"Pin",[this,i]{choose(i);pinLane(i);});
-   button(r.file,"Load",[this,i]{browse(i);});
+   button(r.file,"Load",[this,i]{browseSource(i);});
    button(r.leave,"x",[this,i]{proc.install(i,{},{});proc.set(i*Count+Solo,0);proc.set(i*Count+Original,0);choose(i);});
    button(r.muteButton,"M",[this,b]{proc.set(b+Enable,1-value(b+Enable));});
    button(r.solo,"S",[this,b]{proc.set(b+Solo,1-value(b+Solo));if(value(b+Solo))proc.set(b+Enable,1);});
@@ -1155,7 +1155,7 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
  void mouseDoubleClick(const MouseEvent& e)override{
   int i=lane(e.getPosition());
   if(i>=0&&value(base+Finder)>.5f&&rows[i].wave.contains(e.getPosition()))return;
-  if(i>=0&&!e.mods.isRightButtonDown())browse(i);
+  if(i>=0&&!e.mods.isRightButtonDown())browseSource(i);
  }
  void mouseDown(const MouseEvent& e)override{
   if(inWaves(e.position)){
@@ -1175,7 +1175,7 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   if(i>=0){
    choose(i);
    if(!rows[i].wave.contains(e.getPosition()))return;
-   if(!source(i)){browse(i);return;}
+   if(!source(i)){browseSource(i);return;}
    moving=i;audition=e.mods.isRightButtonDown();
    int b=i*Count;
    float here=localX(i,e.x),dest=clamp(value(b+Pos)+value(b+Depth));
