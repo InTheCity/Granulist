@@ -1,0 +1,365 @@
+#pragma once
+#include "Performance.h"
+#include <complex>
+namespace studio {
+using drift::Sample;
+using drift::Stereo;
+using drift::clamp;
+constexpr float tau=6.28318530718f;
+inline float frac(float x){return x-std::floor(x);}
+inline float ratio(float x){return std::exp2(x/12.f);}
+inline float hz(float note){return 440*ratio(note-69);}
+inline float mix(float a,float b,float t){return a+(b-a)*t;}
+inline float sine(float phase){
+ static const auto lut=[](){std::array<float,4097> a{};for(int i=0;i<=4096;i++)a[i]=std::sin(i*tau/4096);return a;}();
+ float x=frac(phase)*4096;int i=std::min(4095,int(x));return mix(lut[i],lut[i+1],x-i);
+}
+constexpr int bands=16, points=32;
+struct Frame {
+ float freq[bands]{},mag[bands]{},harm[bands]{},rms=0;
+};
+struct Sound: Sample {
+ std::vector<Frame> frames;
+ float root=60;
+ void scan(){
+  analyse();
+  constexpr int n=2048;
+  using C=std::complex<float>;
+  std::array<C,n> a{};
+  float votes[128]{};
+  frames.resize(energy.size());
+  for(int i=0;i<int(frames.size());i++){
+   auto& f=frames[i];f.rms=energy[i];
+   float base=float(rate)/std::max(period[i],1.f);
+   if(confidence[i]>.55f)votes[std::clamp(int(69.5f+12*std::log2(base/440)),0,127)]+=confidence[i]*energy[i];
+   int mid=int((i+.5)*l.size()/frames.size());
+   for(int j=0;j<n;j++){
+    int k=std::clamp(mid+j-n/2,0,int(l.size())-1);
+    a[j]=(.65f*l[k]+.35f*r[k])*(.5f-.5f*std::cos(tau*j/n));
+   }
+   for(int j=1,k=0;j<n;j++){
+    int bit=n/2;while(k&bit){k^=bit;bit>>=1;}k^=bit;if(j<k)std::swap(a[j],a[k]);
+   }
+   for(int len=2;len<=n;len*=2){
+    C step=std::polar(1.f,-tau/len);
+    for(int j=0;j<n;j+=len){C w=1;for(int k=0;k<len/2;k++){
+     C u=a[j+k],v=a[j+k+len/2]*w;a[j+k]=u+v;a[j+k+len/2]=u-v;w*=step;
+    }}
+   }
+   float m[n/2+1];for(int j=0;j<=n/2;j++)m[j]=std::abs(a[j])*(4.f/n);
+   for(int j=1;j<n/2;j++){
+    if(m[j]<=m[j-1]||m[j]<m[j+1])continue;
+    float peak=(j+.5f*(m[j-1]-m[j+1])/(m[j-1]+m[j+1]-2*m[j]-1e-10f))*float(rate)/n;
+    int b=std::clamp(int(2*std::log2(peak/55)),0,15);
+    if(m[j]>f.mag[b]){f.mag[b]=m[j];f.freq[b]=peak;}
+   }
+   for(int j=0;j<bands;j++){
+    int k=int(base*(j+1)*n/rate+.5);
+    if(k>0&&k<n/2)f.harm[j]=std::max({m[k-1],m[k],m[k+1]});
+   }
+  }
+  auto best=std::max_element(votes,votes+128);if(*best>0)root=float(best-votes);
+ }
+};
+enum Param {
+ Engine,Level,Pan,Root,Tune,Lo,Hi,Enable,
+ Atk,Dec,Sus,Rel,Velocity,KeyTrack,Fine,ReleaseOnly,
+ Pos,Size,Rate,Spray,Reverse,Spread,Jitter,Shape,
+ Travel,Speed,Depth,Seek,Start,End,Inertia,Offset,
+ Link,Donor,Amount,Colour,Stretch,Detune,Resonance,Noise,
+ Lfo,Wave,Sync,Pulses,Steps,Chance,Chaos,Phase,
+ Routes,Curve=Routes+24,Mask=Curve+points,Count=Mask+bands
+};
+enum Master {
+ Volume,Voices,Glide,Bend,Wheel,Cents,Pressure,Slide,
+ Filter,Cutoff,Q,Drive,Fold,Crush,Comb,Feedback,
+ Chorus,Delay,Shimmer,Freeze,Room,Decay,Width,Order,
+ X,Y,Morph,Variation,Seed,Lock,Octave,Legato,
+ Knobs,Scenes=Knobs+8,Total=Scenes+32
+};
+struct Patch {float layer[4][Count]{},main[Total]{};};
+struct Expression {float bend=0,pressure=0,slide=.5f,wheel=0;};
+struct Grain {double pos=0,inc=0;float pan=0,phase=1,step=0;int bank=0;};
+struct Layer {
+ Grain grains[24];
+ float osc[bands]{},amp[bands]{},inc[bands]{},target[bands]{},memory[bands]{},quad[bands]{};
+ float env=0,release=0,age=0,clock=0,position=0,velocity=0,walk=0,random=0,lfo=0,cycle=0;
+ float last=0,follow=0,tone=0,pan=0,gain=0,hzNote=0,pitch=1,win=0,blend=0;
+ float p[Count]{};
+ int frame=0,mode=-1;
+ drift::RNG rng;
+ void control(const Sound& s,const Sound* donor,const float* config,const float* global,const float* macros,
+              Expression e,float note,float vel,float sr,float bpm,float dt,float explore,int chord){
+  std::copy_n(config,Count,p);
+  float speed=p[Speed]*(p[Sync]?bpm/60:1);
+  cycle+=dt*speed;
+  lfo=frac(lfo+dt*p[Lfo]*(p[Sync]?bpm/60:1));
+  float t=frac(lfo+p[Phase]),path=frac(cycle+p[Offset]);
+  int step=int(t*p[Steps]);
+  if(age==0||step!=int(frac(t-dt*p[Lfo]*(p[Sync]?bpm/60:1))*p[Steps])){
+   random=rng.unit()<=p[Chance]?rng.bipolar():0;
+   walk=clamp(walk+random*p[Chaos],-1,1);
+  }
+  float wave[]={sine(t),1-4*std::abs(t-.5f),2*t-1,t<.5f?1.f:-1.f,random,walk,
+   (step*int(p[Pulses]))%std::max(1,int(p[Steps]))<p[Pulses]&&random!=0?1.f:0.f,p[Curve+std::min(31,int(t*32))]*2-1};
+  float mod[]={wave[int(p[Wave])],env,vel,e.pressure,e.slide*2-1,e.wheel,random,walk,follow,
+   (note-60)/60,float(chord-1)/8,macros[0],macros[1],macros[2],macros[3],macros[4],macros[5],macros[6],macros[7]};
+  constexpr int destinations[]={Pos,Size,Rate,Spray,Reverse,Spread,Jitter,Shape,Level,Pan,Tune,Colour,Stretch,Resonance,Noise,Amount,Depth,Detune};
+  constexpr float ranges[]={1,450,90,1,1,1,12,1,1,2,24,1,2,1,1,1,1,1};
+  for(int i=Routes;i<Curve;i+=3){
+   int d=int(p[i+1]);p[destinations[d]]+=mod[int(p[i])]*ranges[d]*p[i+2];
+  }
+  float x=path*31;int k=std::min(30,int(x));
+  float traj[]={0.f,path,1-path,1-std::abs(2*path-1),mix(p[Curve+k],p[Curve+k+1],x-k),walk,random,
+                clamp(cycle),1-std::exp(-6*cycle)*std::cos(cycle*12)};
+  float start=p[Start],end=std::max(start+.0001f,p[End]);
+  float wanted=clamp(p[Pos]+traj[int(p[Travel])]*p[Depth]+e.wheel*global[Wheel]+(e.slide-.5f)*global[Slide]+global[Variation]*random*.2f);
+  if(explore>=0)wanted=explore;
+  wanted=mix(start,end,wanted);
+  int count=int(s.frames.size());
+  frame=std::min(count-1,int(wanted*count));
+  if(p[Seek]||p[Engine]==7){
+   float best=-1e9f;int winner=frame;
+   for(int j=std::max(0,frame-12);j<=std::min(count-1,frame+12);j++){
+    if(j<float(count)*start-1||j>float(count)*end)continue;
+    float scores[]={0,s.confidence[j],1-s.confidence[j],s.bright[j],1-s.bright[j],s.onset[j],s.energy[j]};
+    float score=scores[p[Engine]==7?5:int(p[Seek])]-.013f*std::abs(j-frame);
+    if(score>best){best=score;winner=j;}
+   }
+   wanted=clamp((winner+.5f)/count,start,end);
+  }
+  if(age==0)position=wanted;
+  velocity+=(wanted-position)*clamp(dt/(.001f+p[Inertia]*.14f));
+  velocity*=.1f+.78f*p[Inertia];
+  position=clamp(p[Inertia]==0?wanted:position+velocity,start,end);
+  frame=std::min(count-1,int(position*count));
+  float shift=(note-p[Root])*p[KeyTrack]+p[Tune]+p[Fine]*.01f+e.bend*global[Bend]+global[Octave]*12;
+  pitch=ratio(shift);hzNote=hz(p[Root]+shift);
+  gain=clamp(p[Level],0,2)*mix(1,vel,p[Velocity])*(1+global[Pressure]*e.pressure);
+  pan=clamp(p[Pan],-1,1);
+  blend=clamp(p[Amount]);
+  if(mode!=int(p[Engine])){mode=int(p[Engine]);clock=0;for(auto& g:grains)g.phase=1;}
+  if(mode>=1&&mode<=5){
+   const Frame& a=s.frames[frame];
+   const Frame& b=donor?donor->frames[std::min(int(donor->frames.size())-1,int(position*donor->frames.size()))]:a;
+   for(int j=0;j<bands;j++){
+    float freq=hzNote*(j+1);
+    float strength=a.harm[j];
+    if(mode==1||mode==4){
+     freq=a.freq[j]*pitch;strength=a.mag[j];
+     if(mode==4)freq=mix(freq,hzNote*std::max(1.f,std::round(freq/hzNote)),clamp(p[Colour]));
+    }
+    if(mode==5){freq=hzNote*(j+1)*std::sqrt(1+.04f*clamp(p[Colour])*j*j);strength=.45f/(1+j*.5f);}
+    if(p[Link]==4)strength=mix(strength,b.mag[j],blend);
+    if(p[Link]==5)strength=mix(strength,b.harm[j],blend);
+    freq*=std::pow(float(j+1),clamp(p[Stretch],.25f,3.f)-1)*ratio(p[Detune]*.01f*(j%2?1:-1));
+    if(freq>sr*.46f||freq<12){strength=0;freq=0;}
+    inc[j]=freq/sr;
+    target[j]=strength*p[Mask+j]*std::exp2((clamp(p[Colour])-.5f)*j*.3f);
+    if(mode==5){memory[j]=sine(inc[j]+.25f);quad[j]=sine(inc[j]);}
+   }
+  }
+ }
+ Stereo render(const Sound& s,float sr,bool released,float other){
+  age+=1/sr;
+  if(released)env=std::max(0.f,env-release);
+  else env=age<p[Atk]?age/p[Atk]:mix(1,p[Sus],clamp((age-p[Atk])/p[Dec]));
+  int n=int(s.l.size());Stereo out{};
+  float fm=p[Link]==3?clamp(1+other*blend*5,-4,6):1;
+  if(mode==0||mode>=6||mode==5){
+   if((clock-=1)<=0){
+    clock=sr/clamp(p[Rate],.25f,180.f);
+    for(auto& g:grains)if(g.phase>=1){
+     float jitter=rng.bipolar()*p[Jitter];
+     g.inc=pitch*s.rate/sr*ratio(jitter)*(rng.unit()<p[Reverse]?-1:1);
+     g.bank=drift::kernels().bank(g.inc);
+     float length=sr*.001f*clamp(p[Size],4,1000);
+     if(mode==6){g.inc*=ratio(std::round(rng.bipolar()*2)*12);length*=.25f+.75f*rng.unit();clock*=.12f+.88f*rng.unit();}
+     if(mode==7||mode==5)length=std::min(length,.09f*sr);
+     g.step=1/length;g.phase=0;g.pan=rng.bipolar()*clamp(p[Spread]);
+     g.pos=(position+rng.bipolar()*clamp(p[Spray])*.5f)*n;
+     if(mode!=7)g.pos-=length*g.inc*.5;
+     break;
+    }
+   }
+   float power=0;double low=p[Start]*n,span=std::max(1.,double(p[End]*n-low));
+   for(auto& g:grains)if(g.phase<1){
+    float w=sine(.5f*g.phase);w=mix(w*w,std::min(1.f,w*6),clamp(p[Shape]));
+    if(mode==7)w=std::min(1.f,g.phase*100)*(1-g.phase)*(1-g.phase);
+    auto v=s.at(low+drift::wrap(g.pos-low,span),g.bank,low,std::min(double(n-1),low+span));
+    out.l+=v.l*w*(1-g.pan);out.r+=v.r*w*(1+g.pan);power+=w*w;
+    g.phase+=g.step;g.pos+=g.inc*fm;
+   }
+   out=out*(1/std::sqrt(std::max(1.f,power)));
+  }
+  if(mode==2){
+   float period=clamp(s.period[frame],8.f,float(n));
+   win+=.003f*(period-win);if(win<1)win=period;
+   osc[0]=frac(osc[0]+hzNote*fm/sr);
+   double at=position*(n-1);
+   auto a=s.at(at+win*osc[0]);auto b=s.at(at+win*(osc[0]-1));
+   out=a*(1-osc[0])+b*osc[0];
+  }else if(mode>=1&&mode<=5){
+   float sum=0,exc=(out.l+out.r)*.5f;
+   for(int j=0;j<bands;j++){
+    amp[j]+=.003f*(target[j]-amp[j]);
+    if(mode==5){
+     float damp=.96f+.03985f*clamp(p[Resonance]);
+     float y=osc[j]*memory[j]-incState[j]*quad[j];
+     incState[j]=damp*(osc[j]*quad[j]+incState[j]*memory[j]);
+     osc[j]=damp*y+.045f*exc;
+     sum+=amp[j]*osc[j];
+    }else{osc[j]=frac(osc[j]+inc[j]*fm);sum+=amp[j]*sine(osc[j]);}
+   }
+   out={sum,sum};
+  }
+  if(p[Link]==1)out=out*mix(1,other*3,blend);
+  if(p[Link]==2)out=out*mix(1,clamp(std::abs(other)*5),blend);
+  if(p[Link]==6)out=out+Stereo{other,other}*(blend*std::exp(-age*32));
+  if(p[Link]==7)out=out*(1-blend*clamp(std::abs(other)*6));
+  float dust=rng.bipolar()*clamp(p[Noise])*s.energy[frame];
+  float bright=.008f+.992f*clamp(p[Colour])*clamp(p[Colour]);
+  tone+=bright*(out.l+dust-tone);right+=bright*(out.r+dust-right);
+  last=(tone+right)*.5f*env;follow+=.002f*(clamp(std::abs(last)*5)-follow);
+  return {tone*gain*env*(1-pan),right*gain*env*(1+pan)};
+ }
+ float incState[bands]{},right=0;
+};
+struct Voice {
+ Layer layer[4];
+ int key=-1,ch=0;
+ bool up=false,held=false;
+ float note=0,vel=0,pressure=0;
+ uint64_t stamp=0;
+ Stereo last{};
+};
+struct Rack {
+ drift::SpaceRack space;
+ std::vector<Stereo> line;
+ int ix=0,skip=0;
+ float phase=0,cut=0;
+ Stereo lo{},bp{},held{},prev{},hp{};
+ void prepare(float sr){space.prepare(sr);line.assign(int(sr*2),{});ix=0;lo=bp=held=prev=hp={};}
+ Stereo process(Stereo v,const float* g,float sr){
+  auto dirt=[&](float x){
+   if(g[Drive]>0)x=std::tanh(x*(1+12*g[Drive]));
+   if(g[Fold]>0)x=mix(x,sine(x*(.25f+g[Fold])),g[Fold]);
+   return x;
+  };
+  auto filter=[&](float x,float& low,float& band){
+   float k=2-1.93f*g[Q],b=(band+cut*(x-low))/(1+cut*(cut+k));
+   float l=low+cut*b;band=2*b-band;low=2*l-low;
+   return g[Filter]==1?l:g[Filter]==2?b:g[Filter]==3?x-l-k*b:g[Filter]==4?x-k*b:x;
+  };
+  if(g[Order]==0)v={dirt(v.l),dirt(v.r)};
+  v={filter(v.l,lo.l,bp.l),filter(v.r,lo.r,bp.r)};
+  if(g[Order]!=0)v={dirt(v.l),dirt(v.r)};
+  if(--skip<=0){held=v;skip=1+int(g[Crush]*31);}
+  v=held;
+  int n=int(line.size());
+  auto tap=[&](float sec){return line[(ix+n-int(sr*sec))%n];};
+  phase=frac(phase+.32f/sr);
+  Stereo c=tap(.0073f),a=tap(.018f+.004f*sine(phase)),b=tap(.021f+.005f*sine(phase+.4f));
+  auto room=tap(.071f)+tap(.091f)*.65f+tap(.113f)*.4f;
+  auto echo=c*g[Comb]+room*(g[Room]*.42f);
+  line[ix]={std::tanh(v.l+echo.r*(.35f+.55f*g[Feedback])+.35f*g[Decay]*room.r),
+            std::tanh(v.r+echo.l*(.35f+.55f*g[Feedback])+.35f*g[Decay]*room.l)};
+  ix=(ix+1)%n;
+  v+=echo+Stereo{a.l,b.r}*(g[Chorus]*.75f);
+  v=space.process(v,g[Freeze],g[Shimmer],g[Delay]);
+  float mid=(v.l+v.r)*.5f,side=(v.l-v.r)*.5f*g[Width];
+  Stereo next{mid+side,mid-side};
+  hp=next+prev*(-1)+hp*.998f;prev=next;
+  return {drift::softLimit(hp.l*g[Volume]),drift::softLimit(hp.r*g[Volume])};
+ }
+};
+struct Synth {
+ Patch patch;
+ Rack rack;
+ Voice voice[32];
+ Expression exp[17]{};
+ bool pedal[17]{};
+ const Sound* sound[4]{};
+ float sr=48000,bpm=120,macros[8]{},explore[4]{-1,-1,-1,-1};
+ int tick=0;
+ uint64_t stamp=0;
+ Stereo tail{};
+ void prepare(float rate){
+  sr=rate;rack.prepare(sr);(void)sine(0);(void)drift::kernels();panic();
+ }
+ void panic(){for(auto& v:voice)v.key=-1;for(auto& e:exp)e={};for(auto& p:pedal)p=false;tail={};tick=0;}
+ void release(Voice& v){
+  if(v.up)return;
+  v.up=true;
+  for(int i=0;i<4;i++){
+   auto& l=v.layer[i];l.release=l.env/(sr*patch.layer[i][Rel]);
+   if(patch.layer[i][ReleaseOnly]){l.age=0;l.env=1;l.release=1/(sr*patch.layer[i][Rel]);}
+  }
+  tick=0;
+ }
+ void off(int key,int ch){
+  for(auto& v:voice)if(v.key==key&&v.ch==ch){if(pedal[ch]||pedal[1])v.held=true;else release(v);}
+ }
+ void sustain(int ch,bool on){
+  pedal[ch]=on;
+  if(!on)for(auto& v:voice)if(v.key>=0&&v.held&&!pedal[1]&&!pedal[v.ch])release(v);
+ }
+ void on(int key,int ch,float vel){
+  auto g=patch.main;
+  int cap=std::clamp(int(g[Voices]),1,32);
+  Voice* pick=voice;
+  for(int i=0;i<cap;i++){
+   auto& v=voice[i];
+   if(v.key<0){pick=&v;break;}
+   if(v.up&&!pick->up||(v.up==pick->up&&v.stamp<pick->stamp))pick=&v;
+  }
+  Voice& v=*pick;
+  if(cap==1&&g[Legato]&&v.key>=0&&!v.up){v.key=key;v.ch=ch;v.vel=vel;v.held=false;tick=0;return;}
+  if(v.key>=0)tail+=v.last;
+  float old=v.key<0?float(key):v.note;
+  v=Voice{};v.note=g[Glide]?old:float(key);v.key=key;v.ch=ch;v.vel=vel;v.stamp=++stamp;
+  for(int i=0;i<4;i++)v.layer[i].rng.x=1+uint32_t(g[Seed])+113*i+key*31+uint32_t(g[Lock]?0:stamp*57);
+  tick=0;
+ }
+ Stereo next(){
+  auto g=patch.main;
+  int cap=int(g[Voices]),chord=0;
+  if(!tick){
+   for(int i=0;i<32;i++){
+    if(i>=cap&&voice[i].key>=0){tail+=voice[i].last;voice[i].key=-1;}
+    if(voice[i].key>=0&&!voice[i].up)chord++;
+   }
+   rack.cut=std::tan(3.14159f*std::min(.45f,g[Cutoff]/sr));
+   for(int j=0;j<8;j++){
+    auto a=g+Scenes+j;
+    macros[j]=mix(g[Knobs+j],mix(mix(a[0],a[8],g[X]),mix(a[16],a[24],g[X]),g[Y]),g[Morph]);
+   }
+  }
+  Stereo mixdown=tail;tail=tail*.988f;
+  for(int k=0;k<cap;k++){
+   Voice& v=voice[k];if(v.key<0)continue;
+   if(!tick){
+    v.note+=clamp(float(v.key)-v.note,-384/(sr*g[Glide]+.001f),384/(sr*g[Glide]+.001f));
+    Expression e=exp[v.ch];if(v.ch!=1){e.bend+=exp[1].bend*2/g[Bend];e.wheel=std::max(e.wheel,exp[1].wheel);}
+    e.pressure=std::max(v.pressure,e.pressure);
+    for(int i=0;i<4;i++){
+     auto p=patch.layer[i];
+     if(sound[i]&&p[Enable])v.layer[i].control(*sound[i],sound[int(p[Donor])],p,g,macros,e,v.note+g[Cents]*.01f,v.vel,sr,bpm,32/sr,explore[i],chord);
+    }
+   }
+   Stereo sum{};bool alive=false;
+   for(int i=0;i<4;i++){
+    auto& l=v.layer[i];auto p=l.p;
+    if(!sound[i]||!patch.layer[i][Enable]||v.key<p[Lo]||v.key>p[Hi]||(!v.up&&p[ReleaseOnly]))continue;
+    if(v.up&&l.env<=0)continue;
+    alive=true;
+    sum+=l.render(*sound[i],sr,v.up,v.layer[int(p[Donor])].last);
+   }
+   if(!alive&&v.up)v.key=-1;
+   v.last=sum;mixdown+=sum;
+  }
+  tick=(tick+1)%32;
+  return rack.process(mixdown,g,sr);
+ }
+};
+}
