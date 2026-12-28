@@ -1,7 +1,7 @@
 from pathlib import Path
 from shutil import copyfile
 root=Path('DriftGranulist')
-for name in ['Controls.h','Engine.h','Studio.cpp']:
+for name in ['ColourRack.h','Controls.h','Engine.h','Studio.cpp']:
     copyfile('studio/'+name,root/'Source'/name)
 copyfile('studio/Preview.cpp',root/'Tests/studio_preview.cpp')
 copyfile('studio/QA.cpp',root/'Tests/studio_qa.cpp')

@@ -37,6 +37,10 @@ inline std::array<Spec,all> specs(){
    p[Routes+j*3+2]=Spec("Depth "+n,.65f,-1,1);
   }
   for(int j=0;j<points;j++)p[Curve+j]=Spec("Path "+std::to_string(j+1),j/31.f);
+  for(int j=0;j<bands;j++){
+   p[BandRate+j]=Spec("Scan "+std::to_string(j+1),1,-2,2);
+   p[BandPitch+j]=Spec("Shift "+std::to_string(j+1),0,-24,24,1);
+  }
   for(int j=0;j<bands;j++)p[Mask+j]=Spec("Band "+std::to_string(j+1),1,0,2);
  }
  Spec global[]={
@@ -48,6 +52,18 @@ inline std::array<Spec,all> specs(){
  static_assert(sizeof(global)/sizeof(Spec)==Knobs);
  auto p=out.data()+4*Count;std::copy_n(global,Knobs,p);
  for(int j=0;j<40;j++)p[Knobs+j]=Spec((j<8?"Macro ":std::string("Scene ")+char('A'+j/8-1)+" / ")+std::to_string(j%8+1),0.f);
+ p[MotionTime]=Spec("Loop seconds",8,.2f,240);
+ p[MotionRun]=Spec("Loop XY",toggle);
+ for(int i=0;i<64;i++){
+  p[PathX+i]=Spec("Gesture X "+std::to_string(i),.5f+.45f*sine(i/64.f));
+  p[PathY+i]=Spec("Gesture Y "+std::to_string(i),.5f+.45f*sine(i/64.f+.25f));
+ }
+ for(int i=0;i<8;i++)p[Insert+i]=Spec("Slot "+std::to_string(i+1),"Tape|Pitch|Formant|Imprint|Phaser|Diffuse|Split drive|Rotate|Empty",i);
+ Spec effects[]={
+  {"Tape",0.f},{"Pitch",0.f},{"Formant",0.f},{"Imprint",0.f},{"Phaser",0.f},{"Diffuse",0.f},{"Split drive",0.f},{"Rotate",0.f},
+  {"Wow Hz",.45f,.1f,6},{"Pitch st",12,-24,24},{"Vowel",.35f},{"IR position",.1f},{"IR source","A|B|C|D"},{"Sweep Hz",.3f,.01f,10},{"Diffuse tail",.72f},{"Inserts","Pre|Post"}
+ };
+ std::copy_n(effects,16,p+Wow);
  return out;
 }
 }

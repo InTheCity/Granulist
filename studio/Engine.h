@@ -16,6 +16,7 @@ inline float sine(float phase){
 }
 constexpr int bands=16, points=32;
 struct Frame {
+ float table[257]{};
  float freq[bands]{},mag[bands]{},harm[bands]{},rms=0;
 };
 struct Sound: Sample {
@@ -33,6 +34,13 @@ struct Sound: Sample {
    float base=float(rate)/std::max(period[i],1.f);
    if(confidence[i]>.55f)votes[std::clamp(int(69.5f+12*std::log2(base/440)),0,127)]+=confidence[i]*energy[i];
    int mid=int((i+.5)*l.size()/frames.size());
+   float len=clamp(period[i],8,float(l.size()-1));
+   for(int j=0;j<256;j++){
+    float t=j/256.f;
+    auto u=at(mid+len*t),v=at(mid+len*(t-1));
+    f.table[j]=mix(.6f*u.l+.4f*u.r,.6f*v.l+.4f*v.r,drift::smooth(t));
+   }
+   f.table[256]=f.table[0];
    for(int j=0;j<n;j++){
     int k=std::clamp(mid+j-n/2,0,int(l.size())-1);
     a[j]=(.65f*l[k]+.35f*r[k])*(.5f-.5f*std::cos(tau*j/n));
@@ -66,22 +74,24 @@ enum Param {
  Atk,Dec,Sus,Rel,Velocity,KeyTrack,Fine,ReleaseOnly,
  Pos,Size,Rate,Spray,Reverse,Spread,Jitter,Shape,
  Travel,Speed,Depth,Seek,Start,End,Inertia,Offset,
- Link,Donor,Amount,Colour,Stretch,Detune,Resonance,Noise,
+ Link,Donor,Amount,Timbre,Stretch,Detune,Resonance,Noise,
  Lfo,Wave,Sync,Pulses,Steps,Chance,Chaos,Phase,
- Routes,Curve=Routes+24,Mask=Curve+points,Count=Mask+bands
+ Routes,Curve=Routes+24,Mask=Curve+points,BandRate=Mask+bands,BandPitch=BandRate+bands,Count=BandPitch+bands
 };
 enum Master {
  Volume,Voices,Glide,Bend,Wheel,Cents,Pressure,Slide,
  Filter,Cutoff,Q,Drive,Fold,Crush,Comb,Feedback,
  Chorus,Delay,Shimmer,Freeze,Room,Decay,Width,Order,
  X,Y,Morph,Variation,Seed,Lock,Octave,Legato,
- Knobs,Scenes=Knobs+8,Total=Scenes+32
+ Knobs,Scenes=Knobs+8,MotionTime=Scenes+32,MotionRun,PathX,PathY=PathX+64,Insert=PathY+64,Wow=Insert+8,ShiftWet,Formant,Imprint,Phaser,Diffusion,SplitDrive,Rotate,
+ Wobble,PitchShift,Vowel,IRPos,IRSource,Sweep,DiffuseTail,Post,Total
 };
 struct Patch {float layer[4][Count]{},main[Total]{};};
 struct Expression {float bend=0,pressure=0,slide=.5f,wheel=0;};
 struct Grain {double pos=0,inc=0;float pan=0,phase=1,step=0;int bank=0;};
 struct Layer {
  Grain grains[24];
+ float scanPos[bands]{},smoothInc[bands]{};
  float osc[bands]{},amp[bands]{},inc[bands]{},target[bands]{},memory[bands]{},quad[bands]{};
  float env=0,release=0,age=0,clock=0,position=0,velocity=0,walk=0,random=0,lfo=0,cycle=0;
  float last=0,follow=0,tone=0,pan=0,gain=0,hzNote=0,pitch=1,win=0,blend=0;
@@ -104,7 +114,7 @@ struct Layer {
    (step*int(p[Pulses]))%std::max(1,int(p[Steps]))<p[Pulses]&&random!=0?1.f:0.f,p[Curve+std::min(31,int(t*32))]*2-1};
   float mod[]={wave[int(p[Wave])],env,vel,e.pressure,e.slide*2-1,e.wheel,random,walk,follow,
    (note-60)/60,float(chord-1)/8,macros[0],macros[1],macros[2],macros[3],macros[4],macros[5],macros[6],macros[7]};
-  constexpr int destinations[]={Pos,Size,Rate,Spray,Reverse,Spread,Jitter,Shape,Level,Pan,Tune,Colour,Stretch,Resonance,Noise,Amount,Depth,Detune};
+  constexpr int destinations[]={Pos,Size,Rate,Spray,Reverse,Spread,Jitter,Shape,Level,Pan,Tune,Timbre,Stretch,Resonance,Noise,Amount,Depth,Detune};
   constexpr float ranges[]={1,450,90,1,1,1,12,1,1,2,24,1,2,1,1,1,1,1};
   for(int i=Routes;i<Curve;i+=3){
    int d=int(p[i+1]);p[destinations[d]]+=mod[int(p[i])]*ranges[d]*p[i+2];
@@ -112,7 +122,7 @@ struct Layer {
   float x=path*31;int k=std::min(30,int(x));
   float traj[]={0.f,path,1-path,1-std::abs(2*path-1),mix(p[Curve+k],p[Curve+k+1],x-k),walk,random,
                 clamp(cycle),1-std::exp(-6*cycle)*std::cos(cycle*12)};
-  float start=p[Start],end=std::max(start+.0001f,p[End]);
+  float start=p[Start],end=std::max(start+.0001f,p[End]);p[End]=end;
   float wanted=clamp(p[Pos]+traj[int(p[Travel])]*p[Depth]+e.wheel*global[Wheel]+(e.slide-.5f)*global[Slide]+global[Variation]*random*.2f);
   if(explore>=0)wanted=explore;
   wanted=mix(start,end,wanted);
@@ -138,24 +148,29 @@ struct Layer {
   gain=clamp(p[Level],0,2)*mix(1,vel,p[Velocity])*(1+global[Pressure]*e.pressure);
   pan=clamp(p[Pan],-1,1);
   blend=clamp(p[Amount]);
-  if(mode!=int(p[Engine])){mode=int(p[Engine]);clock=0;for(auto& g:grains)g.phase=1;}
-  if(mode>=1&&mode<=5){
-   const Frame& a=s.frames[frame];
-   const Frame& b=donor?donor->frames[std::min(int(donor->frames.size())-1,int(position*donor->frames.size()))]:a;
+  if(mode!=int(p[Engine])){for(auto& a:osc)a=0;for(auto& a:incState)a=0;mode=int(p[Engine]);clock=0;for(auto& g:grains)g.phase=1;}
+  if(mode>=1&&mode<=5&&mode!=2){
+   
+   const Frame& b=donor?donor->frames[std::min(int(donor->frames.size())-1,int(position*donor->frames.size()))]:s.frames[frame];
    for(int j=0;j<bands;j++){
+    if(age==0)scanPos[j]=position;
+    if(p[BandRate+j]==1)scanPos[j]=position;
+    else scanPos[j]=start+(end-start)*frac((scanPos[j]-start)/(end-start)+dt*speed*p[BandRate+j]);
+    const Frame& a=s.frames[std::min(count-1,int(scanPos[j]*count))];
     float freq=hzNote*(j+1);
     float strength=a.harm[j];
     if(mode==1||mode==4){
      freq=a.freq[j]*pitch;strength=a.mag[j];
-     if(mode==4)freq=mix(freq,hzNote*std::max(1.f,std::round(freq/hzNote)),clamp(p[Colour]));
+     if(mode==4)freq=mix(freq,hzNote*std::max(1.f,std::round(freq/hzNote)),clamp(p[Timbre]));
     }
-    if(mode==5){freq=hzNote*(j+1)*std::sqrt(1+.04f*clamp(p[Colour])*j*j);strength=.45f/(1+j*.5f);}
+    if(mode==5){freq=hzNote*(j+1)*std::sqrt(1+.04f*clamp(p[Timbre])*j*j);strength=.45f/(1+j*.5f);}
     if(p[Link]==4)strength=mix(strength,b.mag[j],blend);
     if(p[Link]==5)strength=mix(strength,b.harm[j],blend);
-    freq*=std::pow(float(j+1),clamp(p[Stretch],.25f,3.f)-1)*ratio(p[Detune]*.01f*(j%2?1:-1));
+    freq*=ratio(p[BandPitch+j])*std::pow(float(j+1),clamp(p[Stretch],.25f,3.f)-1)*ratio(p[Detune]*.01f*(j%2?1:-1));
     if(freq>sr*.46f||freq<12){strength=0;freq=0;}
     inc[j]=freq/sr;
-    target[j]=strength*p[Mask+j]*std::exp2((clamp(p[Colour])-.5f)*j*.3f);
+    if(!smoothInc[j])smoothInc[j]=inc[j];
+    target[j]=strength*p[Mask+j]*std::exp2((clamp(p[Timbre])-.5f)*j*.3f);
     if(mode==5){memory[j]=sine(inc[j]+.25f);quad[j]=sine(inc[j]);}
    }
   }
@@ -174,7 +189,7 @@ struct Layer {
      g.inc=pitch*s.rate/sr*ratio(jitter)*(rng.unit()<p[Reverse]?-1:1);
      g.bank=drift::kernels().bank(g.inc);
      float length=sr*.001f*clamp(p[Size],4,1000);
-     if(mode==6){g.inc*=ratio(std::round(rng.bipolar()*2)*12);length*=.25f+.75f*rng.unit();clock*=.12f+.88f*rng.unit();}
+     if(mode==6){g.inc*=ratio(std::round(rng.bipolar()*2)*12);g.bank=drift::kernels().bank(g.inc);length*=.25f+.75f*rng.unit();clock*=.12f+.88f*rng.unit();}
      if(mode==7||mode==5)length=std::min(length,.09f*sr);
      g.step=1/length;g.phase=0;g.pan=rng.bipolar()*clamp(p[Spread]);
      g.pos=(position+rng.bipolar()*clamp(p[Spray])*.5f)*n;
@@ -193,13 +208,16 @@ struct Layer {
    out=out*(1/std::sqrt(std::max(1.f,power)));
   }
   if(mode==2){
-   float period=clamp(s.period[frame],8.f,float(n));
-   win+=.003f*(period-win);if(win<1)win=period;
-   osc[0]=frac(osc[0]+hzNote*fm/sr);
-   double at=position*(n-1);
-   auto a=s.at(at+win*osc[0]);auto b=s.at(at+win*(osc[0]-1));
-   out=a*(1-osc[0])+b*osc[0];
-  }else if(mode>=1&&mode<=5){
+   float index=position*(s.frames.size()-1);
+   if(age<=1.01f/sr)win=index;
+   win+=clamp(280.f/sr)*(index-win);
+   int j=std::clamp(int(win),0,int(s.frames.size())-1);
+   osc[0]=frac(osc[0]+std::min(.46f,hzNote/sr)*fm);
+   float phase=256*osc[0];int k=std::min(255,int(phase));
+   auto read=[&](const Frame& f){return mix(f.table[k],f.table[k+1],phase-k);};
+   float wave=mix(read(s.frames[j]),read(s.frames[std::min(j+1,int(s.frames.size())-1)]),win-j);
+   out={wave,wave};
+  }else if(mode>=1&&mode<=5&&mode!=2){
    float sum=0,exc=(out.l+out.r)*.5f;
    for(int j=0;j<bands;j++){
     amp[j]+=.003f*(target[j]-amp[j]);
@@ -209,7 +227,7 @@ struct Layer {
      incState[j]=damp*(osc[j]*quad[j]+incState[j]*memory[j]);
      osc[j]=damp*y+.045f*exc;
      sum+=amp[j]*osc[j];
-    }else{osc[j]=frac(osc[j]+inc[j]*fm);sum+=amp[j]*sine(osc[j]);}
+    }else{smoothInc[j]+=.005f*(inc[j]-smoothInc[j]);osc[j]=frac(osc[j]+smoothInc[j]*fm);sum+=amp[j]*sine(osc[j]);}
    }
    out={sum,sum};
   }
@@ -218,7 +236,7 @@ struct Layer {
   if(p[Link]==6)out=out+Stereo{other,other}*(blend*std::exp(-age*32));
   if(p[Link]==7)out=out*(1-blend*clamp(std::abs(other)*6));
   float dust=rng.bipolar()*clamp(p[Noise])*s.energy[frame];
-  float bright=.008f+.992f*clamp(p[Colour])*clamp(p[Colour]);
+  float bright=.008f+.992f*clamp(p[Timbre])*clamp(p[Timbre]);
   tone+=bright*(out.l+dust-tone);right+=bright*(out.r+dust-right);
   last=(tone+right)*.5f*env;follow+=.002f*(clamp(std::abs(last)*5)-follow);
   return {tone*gain*env*(1-pan),right*gain*env*(1+pan)};
@@ -233,14 +251,17 @@ struct Voice {
  uint64_t stamp=0;
  Stereo last{};
 };
+#include "ColourRack.h"
 struct Rack {
+ ColourRack inserts;
  drift::SpaceRack space;
  std::vector<Stereo> line;
  int ix=0,skip=0;
  float phase=0,cut=0;
  Stereo lo{},bp{},held{},prev{},hp{};
- void prepare(float sr){space.prepare(sr);line.assign(int(sr*2),{});ix=0;lo=bp=held=prev=hp={};}
+ void prepare(float sr){inserts.prepare(sr);space.prepare(sr);line.assign(int(sr*2),{});ix=0;lo=bp=held=prev=hp={};}
  Stereo process(Stereo v,const float* g,float sr){
+  if(!g[Post])v=inserts.process(v,g,sr);
   auto dirt=[&](float x){
    if(g[Drive]>0)x=std::tanh(x*(1+12*g[Drive]));
    if(g[Fold]>0)x=mix(x,sine(x*(.25f+g[Fold])),g[Fold]);
@@ -262,11 +283,12 @@ struct Rack {
   Stereo c=tap(.0073f),a=tap(.018f+.004f*sine(phase)),b=tap(.021f+.005f*sine(phase+.4f));
   auto room=tap(.071f)+tap(.091f)*.65f+tap(.113f)*.4f;
   auto echo=c*g[Comb]+room*(g[Room]*.42f);
-  line[ix]={std::tanh(v.l+echo.r*(.35f+.55f*g[Feedback])+.35f*g[Decay]*room.r),
-            std::tanh(v.r+echo.l*(.35f+.55f*g[Feedback])+.35f*g[Decay]*room.l)};
+  line[ix]={std::tanh(v.l+echo.r*(.18f+.24f*g[Feedback])+.1f*g[Decay]*room.r),
+            std::tanh(v.r+echo.l*(.18f+.24f*g[Feedback])+.1f*g[Decay]*room.l)};
   ix=(ix+1)%n;
   v+=echo+Stereo{a.l,b.r}*(g[Chorus]*.75f);
   v=space.process(v,g[Freeze],g[Shimmer],g[Delay]);
+  if(g[Post])v=inserts.process(v,g,sr);
   float mid=(v.l+v.r)*.5f,side=(v.l-v.r)*.5f*g[Width];
   Stereo next{mid+side,mid-side};
   hp=next+prev*(-1)+hp*.998f;prev=next;
@@ -282,6 +304,7 @@ struct Synth {
  const Sound* sound[4]{};
  float sr=48000,bpm=120,macros[8]{},explore[4]{-1,-1,-1,-1};
  int tick=0;
+ float motionPhase=0,actualX=0,actualY=0;
  uint64_t stamp=0;
  Stereo tail{};
  void prepare(float rate){
@@ -311,7 +334,7 @@ struct Synth {
   for(int i=0;i<cap;i++){
    auto& v=voice[i];
    if(v.key<0){pick=&v;break;}
-   if(v.up&&!pick->up||(v.up==pick->up&&v.stamp<pick->stamp))pick=&v;
+   if((v.up&&!pick->up)||(v.up==pick->up&&v.stamp<pick->stamp))pick=&v;
   }
   Voice& v=*pick;
   if(cap==1&&g[Legato]&&v.key>=0&&!v.up){v.key=key;v.ch=ch;v.vel=vel;v.held=false;tick=0;return;}
@@ -329,10 +352,18 @@ struct Synth {
     if(i>=cap&&voice[i].key>=0){tail+=voice[i].last;voice[i].key=-1;}
     if(voice[i].key>=0&&!voice[i].up)chord++;
    }
+   rack.inserts.setup(g,sr,sound[int(g[IRSource])]);
    rack.cut=std::tan(3.14159f*std::min(.45f,g[Cutoff]/sr));
+   actualX=g[X];actualY=g[Y];
+   if(g[MotionRun]){
+    float f=64*motionPhase;int ix=std::min(63,int(f)),nx=(ix+1)%64;
+    actualX=mix(g[PathX+ix],g[PathX+nx],f-ix);
+    actualY=mix(g[PathY+ix],g[PathY+nx],f-ix);
+    motionPhase=frac(motionPhase+32/(sr*g[MotionTime]));
+   }else motionPhase=0;
    for(int j=0;j<8;j++){
     auto a=g+Scenes+j;
-    macros[j]=mix(g[Knobs+j],mix(mix(a[0],a[8],g[X]),mix(a[16],a[24],g[X]),g[Y]),g[Morph]);
+    macros[j]=mix(g[Knobs+j],mix(mix(a[0],a[8],actualX),mix(a[16],a[24],actualX),actualY),g[Morph]);
    }
   }
   Stereo mixdown=tail;tail=tail*.988f;
@@ -353,7 +384,7 @@ struct Synth {
     if(!sound[i]||!patch.layer[i][Enable]||v.key<p[Lo]||v.key>p[Hi]||(!v.up&&p[ReleaseOnly]))continue;
     if(v.up&&l.env<=0)continue;
     alive=true;
-    sum+=l.render(*sound[i],sr,v.up,v.layer[int(p[Donor])].last);
+    sum+=l.render(*sound[i],sr,v.up,(sound[int(p[Donor])]&&patch.layer[int(p[Donor])][Enable]?v.layer[int(p[Donor])].last:0));
    }
    if(!alive&&v.up)v.key=-1;
    v.last=sum;mixdown+=sum;
