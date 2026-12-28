@@ -25,11 +25,29 @@ inline std::array<Spec,all> specs(){
    {"Attack s",.012f,.001f,8},{"Decay s",.4f,.001f,8},{"Sustain",.85f},{"Release s",.65f,.003f,15},{"Velocity",.7f},{"Tracking",1,0,2},{"Fine ct",0,-100,100},{"On release",toggle},
    {"Position",.18f},{"Size ms",145,4,1000},{"Rate Hz",21,.25f,160},{"Spray",.04f},{"Reverse",0.f},{"Spread",.35f},{"Pitch rnd",.04f,0,24},{"Window",.16f},
    {"Travel","Stay|Forward|Reverse|Bounce|Draw|Walk|Random|Once|Spring"},{"Speed",.16f,.001f,16},{"Distance",.65f,-1,1},{"Seek","Free|Tonal|Noise|Bright|Dark|Attacks|Loud"},{"Trim in",0.f,0,.999f},{"Trim out",1,.001f,1},{"Inertia",.04f},{"Offset",0.f},
-   {"Link","None|Ring|AM|FM|Spectrum|Harmonics|Attack|Duck"},{"From","A|B|C|D",i?i-1:1},{"Amount",.6f},{"Colour",.65f},{"Stretch",1,.25f,3},{"Detune ct",0,-100,100},{"Resonance",.87f},{"Dust",0.f},
+   {"Link","None|Ring|AM|FM|Spectrum|Harmonics|Attack|Duck"},{"From","1|2|3|4",i?i-1:1},{"Amount",.6f},{"Colour",.65f},{"Stretch",1,.25f,3},{"Detune ct",0,-100,100},{"Resonance",.87f},{"Dust",0.f},
    {"LFO rate",.4f,.01f,40},{"Wave","Sine|Triangle|Saw|Pulse|Hold|Walk|Euclidean|Draw"},{"Beat sync",toggle},{"Pulses",5,1,32,1},{"Steps",16,1,32,1},{"Probability",1},{"Chaos",.35f},{"Phase",0.f}
   };
   static_assert(sizeof(base)/sizeof(Spec)==Routes);
   auto p=out.data()+i*Count;std::copy_n(base,Routes,p);
+  p[Hybrid]=Spec("Synth mix",.32f+.065f*i);
+  p[OscType]=Spec("Oscillator","Velvet|Saw|Pulse|Triangle|Sine",i==2?3:0);
+  p[Unison]=Spec("Unison ct",6.f+i,0,35);
+  p[Air]=Spec("Air",.43f);
+  p[Drift]=Spec("Drift",.33f);
+  p[Swirl]=Spec("Breath",.57f);
+  p[Oct]=Spec("Synth oct",0,-2,2,1);
+  p[TableMix]=Spec("Wave blend",.2f);
+  p[Original]=Spec("Source note","Unknown|C|C#|D|D#|E|F|F#|G|G#|A|A#|B");
+  p[SourceError]=Spec("Drift ct",0,-50,50);
+  p[Solo]=Spec("Solo",toggle);
+  p[Level].value=.53f;
+  p[Pan].value=std::array<float,4>{-.17f,.17f,-.32f,.32f}[i];
+  p[Atk].value=.66f+.29f*i;p[Dec].value=1.5f;p[Sus].value=.86f;
+  p[Rel].value=3.8f+.32f*i;p[Travel].value=3;
+  p[Speed].value=1.f/(13.f+4.f*i);p[Offset].value=.07f*i;
+  p[Depth].value=.69f;p[Pos].value=.13f;p[Size].value=315;
+  p[Rate].value=13;p[Spread].value=.69f;p[Spray].value=.065f;p[Jitter].value=.075f;
   for(int j=0;j<8;j++){
    auto n=std::to_string(j+1);
    p[Routes+j*3]=Spec("Source "+n,"LFO|Envelope|Velocity|Pressure|Slide|Wheel|Random|Walk|Follower|Key|Chord|Macro 1|Macro 2|Macro 3|Macro 4|Macro 5|Macro 6|Macro 7|Macro 8",11+j);
@@ -51,7 +69,7 @@ inline std::array<Spec,all> specs(){
  };
  static_assert(sizeof(global)/sizeof(Spec)==Knobs);
  auto p=out.data()+4*Count;std::copy_n(global,Knobs,p);
- for(int j=0;j<40;j++)p[Knobs+j]=Spec((j<8?"Macro ":std::string("Scene ")+char('A'+j/8-1)+" / ")+std::to_string(j%8+1),0.f);
+ for(int j=0;j<40;j++)p[Knobs+j]=Spec((j<8?"Macro ":std::string("Scene ")+std::to_string(j/8)+" / ")+std::to_string(j%8+1),0.f);
  p[MotionTime]=Spec("Loop seconds",8,.2f,240);
  p[MotionRun]=Spec("Loop XY",toggle);
  for(int i=0;i<64;i++){
@@ -61,9 +79,12 @@ inline std::array<Spec,all> specs(){
  for(int i=0;i<8;i++)p[Insert+i]=Spec("Slot "+std::to_string(i+1),"Tape|Pitch|Formant|Imprint|Phaser|Diffuse|Split drive|Rotate|Empty",i);
  Spec effects[]={
   {"Tape",0.f},{"Pitch",0.f},{"Formant",0.f},{"Imprint",0.f},{"Phaser",0.f},{"Diffuse",0.f},{"Split drive",0.f},{"Rotate",0.f},
-  {"Wow Hz",.45f,.1f,6},{"Pitch st",12,-24,24},{"Vowel",.35f},{"IR position",.1f},{"IR source","A|B|C|D"},{"Sweep Hz",.3f,.01f,10},{"Diffuse tail",.72f},{"Inserts","Pre|Post"}
+  {"Wow Hz",.45f,.1f,6},{"Pitch st",12,-24,24},{"Vowel",.35f},{"IR position",.1f},{"IR source","1|2|3|4"},{"Sweep Hz",.3f,.01f,10},{"Diffuse tail",.72f},{"Inserts","Pre|Post"}
  };
  std::copy_n(effects,16,p+Wow);
+ p[TargetKey]=Spec("Target root","C|C#|D|D#|E|F|F#|G|G#|A|A#|B");
+ p[AutoTune]=Spec("Match new files",toggle,1);
+ p[Volume].value=.52f;
  p[BlendXY]=Spec("XY sources",toggle);
  return out;
 }

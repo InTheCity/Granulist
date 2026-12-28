@@ -1,6 +1,6 @@
-Drift Granulist Studio 2.1.0 beta | Windows x64 VST3
+Drift Granulist Forge 2.2.0 beta | Windows x64 VST3
 
-Install the whole Drift Granulist Studio.vst3 folder in
+Install the whole Drift Granulist Forge.vst3 folder in
 C:\Program Files\Common Files\VST3 and rescan your host.
 Studio has a separate plug-in ID. Keep the original installed for old songs.
 

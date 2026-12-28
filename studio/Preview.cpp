@@ -4,26 +4,38 @@ int main(int argc,char** argv){
  juce::ScopedJuceInitialiser_GUI gui;
  auto dir=juce::File::getCurrentWorkingDirectory().getChildFile(argc>1?argv[1]:"preview");dir.createDirectory();
  auto p=std::make_unique<studio::Instrument>();p->prepareToPlay(48000,256);
- auto file=dir.getChildFile("fixture.wav");file.deleteFile();
- juce::AudioBuffer<float> audio(2,48000);
- for(int i=0;i<48000;i++)for(int j=0;j<2;j++)audio.setSample(j,i,.3f*studio::sine(i*220.f/48000)*(.6f+.4f*studio::sine(i*3.f/48000)));
- {juce::WavAudioFormat format;auto stream=file.createOutputStream();
- std::unique_ptr<juce::AudioFormatWriter> writer(format.createWriterFor(stream.release(),48000,2,24,{},0));
- if(!writer||!writer->writeFromAudioSampleBuffer(audio,0,48000))return 2;}
- if(!p->load(0,file))return 3;
- p->set(studio::Engine,3);
- juce::MemoryBlock state;p->getStateInformation(state);p->set(studio::Engine,1);p->setStateInformation(state.getData(),int(state.getSize()));
- if(p->raw[studio::Engine]->load()!=3||!p->samples[0])return 4;
- juce::MidiBuffer midi;midi.addEvent(juce::MidiMessage::noteOn(1,60,.85f),17);
- if(!p->take.start(48000,2))return 7;
+ p->set(studio::Count*4+studio::TargetKey,5);
+ const char* names[]={"Low strings_Fm.wav","Vowel layers_Cm.wav","Brass wash_Gm.wav","Glass harmonics_Am.wav"};
+ int notes[]={53,48,55,57};
+ juce::AudioBuffer<float> audio(2,96000);
+ for(int k=0;k<4;k++){
+  auto file=dir.getChildFile(names[k]);file.deleteFile();
+  for(int i=0;i<96000;i++){
+   float t=i/48000.f,sum=0;
+   for(int offset:{0,3,7})sum+=.13f*studio::sine(studio::hz(float(notes[k]+offset))*t);
+   float x=sum*(.55f+.28f*studio::sine(t*(1+k*.38f))+.15f*studio::sine(t*(2.78f+k*.44f)));
+   for(int j=0;j<2;j++)audio.setSample(j,i,x);
+  }
+  {juce::WavAudioFormat format;auto stream=file.createOutputStream();
+   std::unique_ptr<juce::AudioFormatWriter> writer(format.createWriterFor(stream.release(),48000,2,24,{},0));
+   if(!writer||!writer->writeFromAudioSampleBuffer(audio,0,96000))return 2;}
+  if(!p->load(k,file))return 3;
+  if(p->samples[k]->analysis.pc!=notes[k]%12||p->samples[k]->analysis.quality!=1)return 9;
+  if(int(p->raw[k*studio::Count+studio::Tune]->load())!=forge::closest(notes[k]%12,5))return 10;
+ }
+ p->set(studio::Fine,7);
+ juce::MemoryBlock state;p->getStateInformation(state);p->set(studio::Fine,1);p->setStateInformation(state.getData(),int(state.getSize()));
+ if(std::abs(p->raw[studio::Fine]->load()-7)>.01||!p->samples[3])return 4;
+ juce::MidiBuffer midi;midi.addEvent(juce::MidiMessage::noteOn(1,65,.85f),17);
+ if(!p->take.start(48000,3))return 7;
  p->processBlock(audio,midi);p->take.finish();
- if(!p->take.ready()||p->take.count()!=48000)return 8;
- if(!(audio.getMagnitude(0,48000)>.0001f)||audio.getMagnitude(0,17)!=0)return 5;
+ if(!p->take.ready()||p->take.count()!=96000)return 8;
+ if(!(audio.getMagnitude(0,96000)>.0001f)||audio.getMagnitude(0,17)!=0)return 5;
  auto ui=std::make_unique<studio::Editor>(*p);
- for(int i=0;i<7;i++){
+ for(int i=0;i<8;i++){
   ui->page=i;ui->bind();
   auto image=ui->createComponentSnapshot(ui->getLocalBounds());
-  auto output=dir.getChildFile("Studio-"+juce::String(i)+".png").createOutputStream();
+  auto output=dir.getChildFile("Forge-"+juce::String(i)+".png").createOutputStream();
   if(!output||!juce::PNGImageFormat().writeImageToStream(image,*output))return 6;
  }
  return 0;

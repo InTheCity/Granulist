@@ -1,5 +1,6 @@
 #pragma once
 #include "Performance.h"
+#include "Tuning.h"
 #include <complex>
 namespace studio {
 using drift::Sample;
@@ -22,8 +23,16 @@ struct Frame {
 struct Sound: Sample {
  std::vector<Frame> frames;
  float root=60;
+ forge::Estimate analysis,hint;
+ float oscillatorLevel=.18f;
+ int suggested()const{return hint.pc>=0?hint.pc:(analysis.usable()?analysis.pc:-1);}
+ float correction(int pc)const{return analysis.pc==pc&&analysis.confidence>.46f?float(std::round(analysis.cents)):0;}
  void scan(){
   analyse();
+  analysis=forge::detect(l,r,rate);
+  auto levels=energy;
+  std::nth_element(levels.begin(),levels.begin()+levels.size()*3/4,levels.end());
+  oscillatorLevel=clamp(levels[levels.size()*3/4]*1.65f,.018f,.34f);
   constexpr int n=2048;
   using C=std::complex<float>;
   std::array<C,n> a{};
@@ -76,7 +85,7 @@ enum Param {
  Travel,Speed,Depth,Seek,Start,End,Inertia,Offset,
  Link,Donor,Amount,Timbre,Stretch,Detune,Resonance,Noise,
  Lfo,Wave,Sync,Pulses,Steps,Chance,Chaos,Phase,
- Routes,Curve=Routes+24,Mask=Curve+points,BandRate=Mask+bands,BandPitch=BandRate+bands,Count=BandPitch+bands
+ Routes,Curve=Routes+24,Mask=Curve+points,BandRate=Mask+bands,BandPitch=BandRate+bands,Hybrid=BandPitch+bands,OscType,Unison,Air,Drift,Swirl,Oct,TableMix,Original,SourceError,Solo,Count
 };
 enum Master {
  Volume,Voices,Glide,Bend,Wheel,Cents,Pressure,Slide,
@@ -84,12 +93,80 @@ enum Master {
  Chorus,Delay,Shimmer,Freeze,Room,Decay,Width,Order,
  X,Y,Morph,Variation,Seed,Lock,Octave,Legato,
  Knobs,Scenes=Knobs+8,MotionTime=Scenes+32,MotionRun,PathX,PathY=PathX+64,Insert=PathY+64,Wow=Insert+8,ShiftWet,Formant,Imprint,Phaser,Diffusion,SplitDrive,Rotate,
- Wobble,PitchShift,Vowel,IRPos,IRSource,Sweep,DiffuseTail,Post,BlendXY,Total
+ Wobble,PitchShift,Vowel,IRPos,IRSource,Sweep,DiffuseTail,Post,BlendXY,TargetKey,AutoTune,Total
 };
 struct Patch {float layer[4][Count]{},main[Total]{};};
 struct Expression {float bend=0,pressure=0,slide=.5f,wheel=0;};
 struct Grain {double pos=0,inc=0;float pan=0,phase=1,step=0;int bank=0;};
+struct PadOscillator {
+ float phase[4]{},low[4]{},scan=0,driftPhase=0,frequency=0,proportion=0;
+ float octave=1,ratioL=1,ratioR=1,bright=0,width=0,toneMix=0;
+ bool started=false;
+ // Polynomial bandlimited step for free-running saw and pulse.
+ static float blep(float t,float dt){
+  if(t<dt){float q=t/dt;return q+q-q*q-1;}
+  if(t>1-dt){float q=(t-1)/dt;return q*q+q+q+1;}
+  return 0;
+ }
+ void setup(const float* p,float hzBase,float sr,drift::RNG& random){
+  if(!started){
+   started=true;
+   for(auto& x:phase)x=random.unit();
+   driftPhase=random.unit();proportion=p[Hybrid];
+   frequency=hzBase*ratio(12*p[Oct])/sr;
+  }
+  octave=ratio(12*p[Oct]);
+  driftPhase=frac(driftPhase+(32/sr)*(.023f+.18f*p[Drift]));
+  float bend=p[Drift]*.07f*sine(driftPhase);
+  ratioL=ratio(-p[Unison]*.01f+bend);
+  ratioR=ratio(p[Unison]*.01f+bend*.83f);
+  width=clamp(p[Spread]);toneMix=clamp(p[TableMix]);
+  bright=clamp(.024f+.77f*p[Air]*p[Air]*(1+.53f*sine(driftPhase+.23f)*p[Swirl]),.01f,.99f);
+ }
+ Stereo next(const Sound& sample,const float* p,float pos,float hzBase,float sr,float fm){
+  float target=hzBase*octave/sr;
+  frequency+=.008f*(target-frequency);
+  proportion+=.004f*(p[Hybrid]-proportion);
+  if(proportion<.00001f&&p[Hybrid]==0)return {};
+  float time=pos*(sample.frames.size()-1);
+  if(!primed){scan=time;primed=true;}
+  scan+=.0016f*(time-scan);
+  int a=std::clamp(int(scan),0,int(sample.frames.size())-1),b=std::min(a+1,int(sample.frames.size())-1);
+  float samples[4];
+  for(int j=0;j<4;j++){
+   float u=j<2?(j?ratioR:ratioL):1.f;
+   float freq=frequency*u*(j==3?.5f:1.f)*fm;
+   float dt=clamp(std::abs(freq),.000001f,.48f);
+   float t=phase[j]=frac(phase[j]+std::copysign(dt,freq));
+   float body=sine(t);
+   if(j!=3){
+    switch(int(p[OscType])){
+     case 0:body=.64f*body+.24f*sine(2*t)+.12f*sine(3*t);break;
+     case 1:body=2*t-1-blep(t,dt);break;
+     case 2:body=.73f*((t<.5f?1.f:-1.f)+blep(t,dt)-blep(frac(t+.5f),dt));break;
+     case 3:body=1-4*std::abs(.5f-t);break;
+     default:break;
+    }
+    if(toneMix>0){
+     float k=t*256;int i=std::min(255,int(k));
+     auto at=[&](const Frame& frame){return mix(frame.table[i],frame.table[i+1],k-i);};
+     float wave=mix(at(sample.frames[a]),at(sample.frames[b]),scan-a);
+     float wavemix=toneMix*clamp((.16f-dt)*8);
+     body=mix(body,clamp(wave/sample.oscillatorLevel,-1.7f,1.7f),wavemix);
+    }
+   }
+   float v=body*clamp((.48f-dt)*14);
+   low[j]+=bright*(v-low[j]);samples[j]=low[j];
+  }
+  float centre=.55f*samples[2]+.23f*samples[3]+.38f*(samples[0]+samples[1]);
+  float side=.36f*width*(samples[0]-samples[1]);
+  return Stereo{centre+side,centre-side}*(sample.oscillatorLevel*1.25f);
+ }
+ bool primed=false;
+};
 struct Layer {
+ PadOscillator pad;
+ drift::RNG oscillatorRng;
  Grain grains[24];
  float scanPos[bands]{},smoothInc[bands]{};
  float osc[bands]{},amp[bands]{},inc[bands]{},target[bands]{},memory[bands]{},quad[bands]{};
@@ -121,7 +198,7 @@ struct Layer {
    int d=int(p[i+1]);p[destinations[d]]+=mod[int(p[i])]*ranges[d]*p[i+2];
   }
   float x=path*31;int k=std::min(30,int(x));
-  float traj[]={0.f,path,1-path,1-std::abs(2*path-1),mix(p[Curve+k],p[Curve+k+1],x-k),walk,random,
+  float traj[]={0.f,path,1-path,.5f-.5f*sine(path+.25f),mix(p[Curve+k],p[Curve+k+1],x-k),walk,random,
                 clamp(cycle),1-std::exp(-6*cycle)*std::cos(cycle*12)};
   float start=p[Start],end=std::max(start+.0001f,p[End]);p[End]=end;
   float wanted=clamp(p[Pos]+traj[int(p[Travel])]*p[Depth]+e.wheel*global[Wheel]+(e.slide-.5f)*global[Slide]+global[Variation]*random*.2f);
@@ -145,7 +222,11 @@ struct Layer {
   position=clamp(p[Inertia]==0?wanted:position+velocity,start,end);
   frame=std::min(count-1,int(position*count));
   float shift=(note-p[Root])*p[KeyTrack]+p[Tune]+p[Fine]*.01f+e.bend*global[Bend]+global[Octave]*12;
-  pitch=ratio(shift);hzNote=hz(p[Root]+shift);
+  pitch=ratio(shift);
+  int pc=int(p[Original])-1;
+  float source=pc<0?p[Root]:p[Root]+float(forge::closest(int(p[Root])%12,pc))+.01f*p[SourceError];
+  hzNote=hz(source+shift);
+  pad.setup(p,hzNote,sr,oscillatorRng);
   gain=clamp(p[Level],0,2)*mix(1,vel,p[Velocity])*(1+global[Pressure]*e.pressure);
   pan=clamp(p[Pan],-1,1);
   blend=clamp(p[Amount]);
@@ -202,7 +283,8 @@ struct Layer {
    for(auto& g:grains)if(g.phase<1){
     float w=sine(.5f*g.phase);w=mix(w*w,std::min(1.f,w*6),clamp(p[Shape]));
     if(mode==7)w=std::min(1.f,g.phase*100)*(1-g.phase)*(1-g.phase);
-    auto v=s.at(low+drift::wrap(g.pos-low,span),g.bank,low,std::min(double(n-1),low+span));
+     double xf=std::min(.008*s.rate,.17*span);
+    auto v=s.loop(g.pos-low,low,span,xf,g.bank);
     out.l+=v.l*w*(1-g.pan);out.r+=v.r*w*(1+g.pan);power+=w*w;
     g.phase+=g.step;g.pos+=g.inc*fm;
    }
@@ -232,6 +314,8 @@ struct Layer {
    }
    out={sum,sum};
   }
+  auto synth=pad.next(s,p,position,hzNote,sr,fm);
+  out=out*sine(.25f*(1-pad.proportion))+synth*sine(.25f*pad.proportion);
   if(p[Link]==1)out=out*mix(1,other*3,blend);
   if(p[Link]==2)out=out*mix(1,clamp(std::abs(other)*5),blend);
   if(p[Link]==6)out=out+Stereo{other,other}*(blend*std::exp(-age*32));
@@ -348,6 +432,7 @@ struct Synth {
   float old=v.key<0?float(key):v.note;
   v=Voice{};v.note=g[Glide]?old:float(key);v.key=key;v.ch=ch;v.vel=vel;v.stamp=++stamp;
   for(int i=0;i<4;i++)v.layer[i].rng.x=1+uint32_t(g[Seed])+113*i+key*31+uint32_t(g[Lock]?0:stamp*57);
+  for(int i=0;i<4;i++)v.layer[i].oscillatorRng.x=v.layer[i].rng.x^0x8b9f2199u;
   tick=0;
  }
  Stereo next(){
@@ -367,9 +452,11 @@ struct Synth {
     actualY=mix(g[PathY+ix],g[PathY+nx],f-ix);
     motionPhase=frac(motionPhase+32/(sr*g[MotionTime]));
    }else motionPhase=0;
+   bool solo=false;for(int i=0;i<4;i++)if(sound[i]&&patch.layer[i][Solo])solo=true;
    for(int i=0;i<4;i++){
     float x=(i&1)?actualX:1-actualX,y=(i&2)?actualY:1-actualY;
-    want[i]=g[BlendXY]?std::sqrt(x*y):1;
+    want[i]=solo?(patch.layer[i][Solo]?1.f:0.f):(g[BlendXY]?std::sqrt(x*y):1.f);
+    if(!patch.layer[i][Enable])want[i]=0;
    }
    for(int j=0;j<8;j++){
     auto a=g+Scenes+j;
@@ -386,13 +473,13 @@ struct Synth {
     e.pressure=std::max(v.pressure,e.pressure);
     for(int i=0;i<4;i++){
      auto p=patch.layer[i];
-     if(sound[i]&&p[Enable])v.layer[i].control(*sound[i],sound[int(p[Donor])],p,g,macros,e,v.note+g[Cents]*.01f,v.vel,sr,bpm,32/sr,explore[i],chord);
+     if(sound[i]&&(p[Enable]||weights[i]>.0001f))v.layer[i].control(*sound[i],sound[int(p[Donor])],p,g,macros,e,v.note+g[Cents]*.01f,v.vel,sr,bpm,32/sr,explore[i],chord);
     }
    }
    Stereo sum{};bool alive=false;
    for(int i=0;i<4;i++){
     auto& l=v.layer[i];auto p=l.p;
-    if(!sound[i]||!patch.layer[i][Enable]||v.key<p[Lo]||v.key>p[Hi]||(!v.up&&p[ReleaseOnly]))continue;
+    if(!sound[i]||(!patch.layer[i][Enable]&&weights[i]<.0001f)||v.key<p[Lo]||v.key>p[Hi]||(!v.up&&p[ReleaseOnly]))continue;
     if(v.up&&l.env<=0)continue;
     alive=true;
     sum+=l.render(*sound[i],sr,v.up,(sound[int(p[Donor])]&&patch.layer[int(p[Donor])][Enable]?v.layer[int(p[Donor])].last:0))*weights[i];

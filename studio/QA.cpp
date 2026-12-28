@@ -23,12 +23,12 @@ int main(){
   }
   return std::sqrt(energy/(2*samples));
  };
- for(int i=0;i<8;i++){
+ s.patch.layer[0][Hybrid]=0; for(int i=0;i<8;i++){
   s.panic();s.patch.layer[0][Engine]=float(i);s.on(60,1,.8f);
   auto level=render(48000);std::cout<<"mode "<<i<<" rms "<<level<<std::endl;check(level>.00001);
-  s.off(60,1);render(48000);check(render(4096)<.0001);
+  s.off(60,1);render(5*48000);check(render(4096)<.0001);
  }
- for(int i=0;i<4;i++){s.sound[i]=&sound;s.patch.layer[i][Engine]=float(i);}
+ s.patch.layer[0][Hybrid]=.32f;for(int i=0;i<4;i++){s.sound[i]=&sound;s.patch.layer[i][Engine]=float(i);}
  s.patch.main[BlendXY]=1;
  for(int i=0;i<4;i++){
   s.panic();s.patch.main[X]=float(i%2);s.patch.main[Y]=float(i/2);
