@@ -9,6 +9,9 @@ Granulist and the Studio prototype. Keep those installed for previous projects.
 
 MOSAIC AND SPECTRA
 
+Click Mosaic or Spectra below the waveforms to start at 75%. A lit button
+means the effect is on. Click the name to bypass it, then click again
+to bring it back at the same amount. Dragging the slider re-enables it.
 Use the two large sliders below the waveforms. Type a percentage into
 the value box or drag the track. Double-click the track for zero.
 The thin lines under the tracks show audio activity. Both effects start

@@ -98,7 +98,7 @@ enum Master {
  PlayFeel,ChangeTime,Finder,FindX,FindY,FindWidth,FindHeight,ColourXY,
  SeekMotion,SeekSeconds,SeekRange,SeekGlide,HomeOn,HomeX,HomeY,HomeWidth,HomeHold,HomeTravel,HomeEdge,SeekMix,
  WidthLaw,WidthAmount,WidthSpeed,ClickKeys,ProbeWidth,ProbeEnter,ProbeExit,SeekBright,
- SeekSync,ProbeOn,ProbeX,ProbeY,MouseGate,Mosaic,Spectra,SpectraPair,TileMode,GlassMode,ReturnUnit,ReturnFire,Total
+ SeekSync,ProbeOn,ProbeX,ProbeY,MouseGate,Mosaic,Spectra,SpectraPair,TileMode,GlassMode,ReturnUnit,ReturnFire,TileBypass,GlassBypass,Total
 };
 #include "Seeker.h"
 struct Patch {float layer[4][Count]{},main[Total]{};};
@@ -207,7 +207,7 @@ struct Layer {
  drift::RNG rng;
  void control(const Sound& s,const Sound* donor,const float* config,const float* global,const float* macros,
               Expression e,float note,float vel,float sr,float bpm,float dt,float explore,int chord,const SeekWindow* region=nullptr){
-  std::copy_n(config,Count,p);mosaic=global[Mosaic];tiles.style=int(global[TileMode]);
+  std::copy_n(config,Count,p);mosaic=global[TileBypass]?0:global[Mosaic];tiles.style=int(global[TileMode]);
   p[Atk]=std::min(attackLimit,p[Atk]);p[Dec]=std::min(decayLimit,p[Dec]);p[Sus]=std::min(sustainLimit,p[Sus]);
   if(global[ColourXY]){
    p[Hybrid]=mix(p[Hybrid],1.f,macros[0]);p[Hybrid]*=1-macros[1];
@@ -650,7 +650,8 @@ struct Synth {
    }
   }
   for(int i=0;i<4;i++)weights[i]+=std::min(1.f,350.f/sr)*(want[i]-weights[i]);
-  const bool effect=g[Spectra]>0||spectra.amount>0;
+  const float spectralDepth=g[GlassBypass]?0:g[Spectra];
+  const bool effect=spectralDepth>0||spectra.amount>0;
   Stereo imprint{};
   Stereo mixdown=tail;tail=tail*.988f;
   for(int k=0;k<cap;k++){
@@ -749,7 +750,7 @@ struct Synth {
    v.last=sum;mixdown+=sum;
   }
   ++framesPlayed;tick=(tick+1)%32;
-  if(effect)mixdown=spectra.process(mixdown,imprint,g[Spectra],sr);
+  if(effect)mixdown=spectra.process(mixdown,imprint,spectralDepth,sr);
   return rack.process(mixdown,g,sr);
  }
 };

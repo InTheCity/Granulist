@@ -199,7 +199,13 @@ struct Instrument final: AudioProcessor {
   int oldEdge=lastFire.exchange(edge);
   bool run=timed&&oldEdge>=0&&oldEdge!=edge;
   bool hit=(pressed&&!mouseDownLast)||(click&&perf[Finder]&&!perf[ClickKeys]);
-  if(audition&&(!timed||hold.load()||hit||run)){
+  if(audition&&timed&&hit){
+   // Keep the timed preview alive while dragging or exploring. A new
+   // destination sends a separate Replay edge, a grip edit does not.
+   if(run)synth.replay();
+   hit=run=false;
+  }
+  if(audition&&(!timed||hold.load()||run)){
    stopMouse(0);
    if(run)run=false; // Stop button for an unaccompanied timed audition
   }
@@ -218,7 +224,7 @@ struct Instrument final: AudioProcessor {
    bool done=true;
    for(auto& v:synth.voice)if(v.key>=0&&v.mouse&&!v.up){
     auto& route=v.seeker;
-    if(!route.arrived||route.age-route.landedAt<.35||pressed)done=false;
+    if(!route.arrived||route.age-route.landedAt<.35||pressed||route.probing||perf[ProbeOn])done=false;
    }
    if(done)stopMouse(0);
   }
@@ -291,7 +297,7 @@ struct Instrument final: AudioProcessor {
   }
   // Existing sessions keep their 2.6 character when either effect was active.
   auto prior=[&](int k){return float(t.getChildWithProperty("id",pid(4*Count+k)).getProperty("value",0.f));};
-  for(int k:{TileMode,GlassMode,ReturnUnit,ReturnFire}){
+  for(int k:{TileMode,GlassMode,ReturnUnit,ReturnFire,TileBypass,GlassBypass}){
    auto id=pid(4*Count+k);
    if(!t.getChildWithProperty("id",id).isValid()){
     ValueTree param("PARAM");param.setProperty("id",id,nullptr);
@@ -470,7 +476,7 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
  ComboBox motionMenu,widthMenu,clickMenu,pairMenu;
  Slider tiles,glass,waitTime,travelTime;
  ComboBox tileStyle,glassStyle,units;
- TextButton replay;
+ TextButton replay,tilePower,glassPower;
  std::unique_ptr<State::SliderAttachment> waitLink,travelLink;
  std::unique_ptr<State::ComboBoxAttachment> tileStyleLink,glassStyleLink,unitsLink;
  int lastUnit=-1;
@@ -655,7 +661,7 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   if((boxDrag==1&&!grabbed)||boxDrag==6)moveBox(e);
   // An empty-space placement starts another trip on held notes. Grabbing
   // or resizing an existing box is always a continuous edit.
-  if(boxDrag==1&&!grabbed&&value(base+HomeOn)>.5f&&(proc.hold.load()||proc.keyDown.load())&&!proc.previewing.load())
+  if(boxDrag==1&&!grabbed&&value(base+HomeOn)>.5f&&(proc.hold.load()||proc.keyDown.load()||proc.previewing.load()))
    proc.set(base+ReturnFire,1-value(base+ReturnFire));
   startMouse();
  }
@@ -819,6 +825,18 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   horizontal(glass,Spectra,accents[3],glassLink,true);
   horizontal(waitTime,HomeHold,Colour(0xffff928b),waitLink,false);
   horizontal(travelTime,HomeTravel,accents[1],travelLink,false);
+  auto powerButton=[&](TextButton& control,Slider& amount,String title,int id,int bypass){
+   button(control,title,[this,id,bypass,title]{
+    bool first=value(base+id)<=0;
+    bool enable=first||value(base+bypass)>.5f;
+    if(first)proc.set(base+id,.75f);
+    proc.set(base+bypass,enable?0.f:1.f);
+    tell(title+(enable?" on":" bypassed"));updateStrips();
+   });
+   amount.onDragStart=[this,bypass]{if(value(base+bypass)>.5f)proc.set(base+bypass,0);};
+  };
+  powerButton(tilePower,tiles,"Mosaic",Mosaic,TileBypass);
+  powerButton(glassPower,glass,"Spectra",Spectra,GlassBypass);
   tiles.setTooltip("Blend in overlapping fragments from inside each box. Double-click for off.");
   glass.setTooltip("Turn toward the other sound, or use Prism for an octave above. Double-click for off.");
   pairMenu.setTooltip("Auto follows the next enabled lane. Choose a fixed partner or Classic for memory alone.");
@@ -931,6 +949,9 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   for(auto& row:rows)row.pin.setEnabled(value(base+Finder)<.5f);
   bool enabledSeek=value(base+Finder)>.5f;
   light(finder,enabledSeek,accents[1]);finder.setButtonText(enabledSeek?"Seeker ON":"Seeker OFF");
+  light(tilePower,value(base+Mosaic)>0&&!value(base+TileBypass),accents[1]);
+  light(glassPower,value(base+Spectra)>0&&!value(base+GlassBypass),accents[3]);
+  tiles.setAlpha(value(base+TileBypass)?.5f:1.f);glass.setAlpha(value(base+GlassBypass)?.5f:1.f);
   light(homeSwitch,value(base+HomeOn)>.5f,Colour(0xffff928b));
   for(auto* b:{&motionMenu,&widthMenu,&clickMenu})b->setVisible(enabledSeek);
   bool timed=enabledSeek&&value(base+HomeOn)>.5f;
@@ -1002,6 +1023,7 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
    if(page==5&&inserts)j=g+Insert+i;
    if(page==7&&i>=13)if(i<=15)j=i==13?b+Pan:i==14?g+RecipeGain:b+Spread;
    fields[i].bind(proc,graph()&&i>=16?-1:j,c);
+   if(j==b+Travel&&!graph())fields[i].name="Lane motion";
    if(page==8&&(i==12||i==13)){
     auto& dial=fields[i].dial;
     dial.textFromValueFunction=waitTime.textFromValueFunction;
@@ -1042,6 +1064,7 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   }
   top=171+4*laneHeight;
   int deck=top-34,centre=w/2-36;
+  tilePower.setBounds(23,deck,71,26);glassPower.setBounds(centre+3,deck,71,26);
   tiles.setBounds(99,deck,centre-244,26);
   tileStyle.setBounds(centre-135,deck,115,26);
   glass.setBounds(centre+77,deck,w-centre-378,26);
@@ -1177,10 +1200,9 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
    int y=top-34,m=w/2-36;
    g.setColour(Colour(0xff202729));g.fillRoundedRectangle(16.f,float(y-5),float(w-32),36.f,5);
    g.setColour(line);g.fillRect(m-6,y+2,1,22);
-   label("MOSAIC",27,y+1,68,13,accents[1]);
-   label("SPECTRA",m+7,y+1,69,13,accents[3]);
+
    int donor=proc.partner.load();
-   label(value(base+Spectra)<=0?"Off":donor<0?"Self":"L"+String(donor+1),w-59,y+1,40,12,accents[3]);
+   label(value(base+Spectra)<=0||value(base+GlassBypass)?"Off":donor<0?"Self":"L"+String(donor+1),w-59,y+1,40,12,accents[3]);
    auto meter=[&](Slider& slider,float power,Colour tint){
     int x=slider.getX()+8,width=slider.getWidth()-62;
     g.setColour(line);g.fillRect(x,y+26,width,2);
@@ -1191,7 +1213,7 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   label(hint,502,55,w-(change.isVisible()?898:673),13,mute);
   if(change.isVisible())label("Handoff",w-388,55,64,13,white);
   label("DRIFT   /   GRANULIST",18,16,203,18,white);
-  label("FORGE",221,16,77,17,accents[1]);
+  label("FORGE",221,16,61,17,accents[1]);label("2.7",285,16,30,12,mute);
   label("ROOT",w-734-46,16,43,12,mute);
   g.setColour(line);g.fillRect(w-82,25,64,5);g.setColour(c);g.fillRect(w-82,25,int(64*clamp(proc.peak.load())),5);
   for(int i=0;i<4;i++){
@@ -1321,6 +1343,8 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
    String phase=f==-2?"Waiting at START":f<0?"Click Replay to hear the trip":f>=1?"At TARGET":"Travelling  "+String(int(f*100))+"%";
    hints[page]=phase+"     /     START above, TARGET below. Drag grips to resize.";
   }
+  if(value(base+Mosaic)>0&&value(base+TileMode)==3)
+   hints[page]="2.6 grains only affects grain engines. Choose Weave to use Mosaic on every source.";
   if(seekOn&&(hoverGrip||boxDrag)){
    int id=boxDrag?boxDrag:hoverGrip;
    hints[page]=String(id==1?"Move target":id==4||id==5?"Resize height":"Resize width")+"   /   "+String(value(base+FindWidth)*100,1)+"%   /   "+String(value(base+FindHeight),2)+" lanes   /   Wheel adjusts width";

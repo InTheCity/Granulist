@@ -120,6 +120,7 @@ inline std::array<Spec,all> specs(){
  p[GlassMode]=Spec("Spectra style","Morph|Prism|2.6 imprint");
  p[ReturnUnit]=Spec("Return timing","Seconds|Beats|Slow x8");
  p[ReturnFire]=Spec("Replay trip",toggle);
+ p[TileBypass]=Spec("Bypass Mosaic",toggle);p[GlassBypass]=Spec("Bypass Spectra",toggle);
  return out;
 }
 }

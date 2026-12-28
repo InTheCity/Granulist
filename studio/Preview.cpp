@@ -1,5 +1,58 @@
 #include "../Source/Studio.cpp"
 #include <iostream>
+// Open the staged Windows VST3 twice. Apply identical synthetic-source state
+// and compare real host parameter automation on an already sounding note.
+static int checkStagedPlugin(juce::File bundle,const juce::MemoryBlock& recipe){
+ using namespace juce;
+ std::cout<<"Loading staged VST3 "<<bundle.getFullPathName().toStdString()<<std::endl;
+ VST3PluginFormat format;
+ OwnedArray<PluginDescription> list;
+ format.findAllTypesForFile(list,bundle.getFullPathName());
+ if(list.isEmpty()){std::cerr<<"No staged VST3"<<std::endl;return 60;}
+ XmlElement hostState("VST3PluginState");
+ hostState.createNewChildElement("IComponent")->addTextElement(recipe.toBase64Encoding());
+ MemoryBlock blob;AudioProcessor::copyXmlToBinary(hostState,blob);
+ constexpr double rate=48000.;
+ constexpr int size=256;
+ for(auto control:{"Main Mosaic","Main Spectra"}){
+  std::unique_ptr<AudioPluginInstance> plugs[2];
+  String error;
+  for(auto& plug:plugs){
+   plug=format.createInstanceFromDescription(*list[0],rate,size,error);
+   if(!plug){std::cerr<<error.toStdString()<<std::endl;return 61;}
+   plug->setStateInformation(blob.getData(),int(blob.getSize()));
+   plug->prepareToPlay(rate,size);
+  }
+  AudioProcessorParameter* param=nullptr;
+  for(auto* candidate:plugs[1]->getParameters())if(candidate->getName(128)==String(control))param=candidate;
+  if(!param){std::cerr<<"No host parameter for "<<control<<std::endl;return 62;}
+  double xy=0,xx=0,yy=0,early=0,post=0;
+  AudioBuffer<float> ref(2,size),actual(2,size);
+  for(int block=0;block<700;block++){
+   if(block==150||block==430){
+    param->beginChangeGesture();param->setValueNotifyingHost(block==150?.85f:0.f);param->endChangeGesture();
+   }
+   for(int k=0;k<2;k++){
+    auto& buf=k?actual:ref;buf.clear();MidiBuffer midi;
+    if(!block)midi.addEvent(MidiMessage::noteOn(1,65,.82f),3);
+    plugs[k]->processBlock(buf,midi);
+   }
+   for(int j=0;j<size;j++){
+    double x=ref.getSample(0,j),y=actual.getSample(0,j);
+    if(!std::isfinite(x+y))return 63;
+    if(block<150)early+=(x-y)*(x-y);
+    if(block>=210&&block<430){xx+=x*x;yy+=y*y;xy+=x*y;}
+    if(block>550)post+=(x-y)*(x-y);
+   }
+  }
+  for(auto& plug:plugs)plug->releaseResources();
+  std::cout<<"Staged VST3 "<<control<<" initial difference "<<early<<", RMS dry "<<std::sqrt(xx/(220*size))
+           <<", wet "<<std::sqrt(yy/(220*size))<<", correlation "<<xy/std::sqrt(xx*yy)<<", post FX difference "<<post<<std::endl;
+  if(!(early<.0001&&xx>1.e-6&&yy>1.e-6&&std::abs(xy)<.97*std::sqrt(xx*yy)))return 64;
+ }
+ return 0;
+}
+
 int main(int argc,char** argv){
  juce::ScopedJuceInitialiser_GUI gui;
  auto dir=juce::File::getCurrentWorkingDirectory().getChildFile(argc>1?argv[1]:"preview");dir.createDirectory();
@@ -116,6 +169,10 @@ int main(int argc,char** argv){
  act(120);if(p->trip.load()!=1)return 45;
  p->hold=false;act(1);p->synth.panic();
  ui->replay.onClick();act(20);if(!p->previewing.load())return 46;
+ auto previewStamp=p->synth.stamp;
+ ui->mouseDown(away);act(52);
+ if(p->synth.stamp!=previewStamp||p->trip.load()<.4f||p->depth.load()<.25f)return 55;
+ ui->mouseUp(away);act(8);
  ui->replay.onClick();act(60);if(p->previewing.load()||p->active.load())return 47;
  std::cout<<"Passed mouse travel, timed arrival, Hold replay and Stop"<<std::endl;
  std::cout<<"Passed target, start, right-drag, return and pointer gate checks"<<std::endl;
@@ -211,6 +268,18 @@ int main(int argc,char** argv){
   }
   std::cout<<"Held-note dry vs slider correlation "<<xy/std::sqrt(xx*yy)<<std::endl;
   if(!(xx>1.e-7&&yy>1.e-7&&std::abs(xy)<.97*std::sqrt(xx*yy)))return 52;
+  auto& power=id==Mosaic?editor->tilePower:editor->glassPower;
+  float stored=wet->raw[b+id]->load();
+  power.onClick();
+  juce::MidiBuffer empty;
+  for(int k=0;k<80;k++)wet->processBlock(result,empty);
+  if(wet->synth.spectra.amount!=0||wet->synth.voice[0].layer[0].tiles.depth!=0)return 56;
+  power.onClick();
+  for(int k=0;k<30;k++)wet->processBlock(result,empty);
+  if(wet->raw[b+id]->load()!=stored)return 57;
+  auto restored=id==Mosaic?wet->synth.voice[0].layer[0].tiles.depth:wet->synth.spectra.amount;
+  if(std::abs(restored-stored)>.001f)return 58;
+  std::cout<<"Passed held-note bypass and restore "<<id<<std::endl;
   auto xml=juce::AudioProcessor::getXmlFromBinary(recall.getData(),int(recall.getSize()));
   if(!xml)return 53;
   auto old=juce::ValueTree::fromXml(*xml);
@@ -222,5 +291,16 @@ int main(int argc,char** argv){
   if(wet->raw[b+TileMode]->load()!=3||wet->raw[b+GlassMode]->load()!=2)return 54;
  }
  std::cout<<"Passed real mouse changes to Mosaic, Spectra and Travel, DSP response and migration"<<std::endl;
+ if(argc>=3){
+  p->setStateInformation(state.getData(),int(state.getSize()));
+  p->set(b+Finder,1);p->set(b+HomeOn,0);p->set(b+FindY,0);
+  p->set(b+Mosaic,0);p->set(b+Spectra,0);
+  for(int lane=0;lane<4;lane++){
+   p->set(lane*studio::Count+Engine,2);
+   p->set(lane*studio::Count+Hybrid,1);
+  }
+  juce::MemoryBlock preset;p->getStateInformation(preset);
+  return checkStagedPlugin(juce::File::getCurrentWorkingDirectory().getChildFile(argv[2]),preset);
+ }
  return 0;
 }
