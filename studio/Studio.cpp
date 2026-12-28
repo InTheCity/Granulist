@@ -1,6 +1,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_gui_extra/juce_gui_extra.h>
-#include "Controls.h"
+#include "Factory.h"
+#include "LiveCapture.h"
 #include "AudioTake.h"
 #include <fstream>
 #include <filesystem>
@@ -30,7 +31,45 @@ struct Instrument final: AudioProcessor {
  std::atomic<float>* raw[all]{};
  std::shared_ptr<Sound> samples[4];
  String paths[4];
- std::atomic<float> explore[4],cursor[4],peak{0};
+ std::atomic<float> cursor[4],peak{0};
+ std::atomic<int> selection{-1};
+ std::atomic<bool> applying{false};
+ std::unique_ptr<LiveCapture> live;
+ File lastTake;
+ float loggedTempo=-1;
+ bool initialNotes=false;
+ std::atomic<int> changeStamp{0};
+ int previousStamp=0;
+ Stereo lastOutput{},joinFrom{};
+ float join=0;
+ bool startLive(File parent){
+  if(live||getSampleRate()<8000)return false;
+  auto f=parent.getNonexistentChildFile("Forge "+Time::getCurrentTime().formatted("%Y-%m-%d %H-%M-%S"),"",false);
+  if(!f.createDirectory().wasOk())return false;
+  auto fresh=std::make_unique<LiveCapture>();
+  if(!fresh->start(std::filesystem::u8path(f.getFullPathName().toStdString()),getSampleRate(),schema))return false;
+  lastTake=f;
+  {const ScopedLock guard(getCallbackLock());loggedTempo=-1;initialNotes=true;live=std::move(fresh);}
+  return true;
+ }
+ bool stopLive(){
+  std::unique_ptr<LiveCapture> closing;
+  {const ScopedLock guard(getCallbackLock());closing=std::move(live);}
+  if(!closing)return true;
+  for(int i=0;i<16;i++){unsigned char end[]={static_cast<unsigned char>(176+i),123,0};closing->message(end,3,0);}
+  closing->finish();return !closing->fault&&!closing->overflow;
+ }
+ void applySound(const Patch& design,int id){
+  applying=true;
+  for(int i=0;i<all;i++){
+   if(!(i<4*Count?recipeLayer(i%Count):recipeMaster(i-4*Count)))continue;
+   float target=i<4*Count?design.layer[i/Count][i%Count]:design.main[i-4*Count];
+   if(std::abs(raw[i]->load()-target)>.000001f)set(i,target);
+  }
+  selection=id;++changeStamp;applying=false;
+ }
+ void selectSound(int index){applySound(soundDesign(index,schema),index);}
+ 
  std::atomic<int> active{0};
  std::atomic<bool> hold{false};
  int held=-1;
@@ -40,7 +79,7 @@ struct Instrument final: AudioProcessor {
  std::atomic<float> motionX{0},motionY{0};
  Instrument():AudioProcessor(BusesProperties().withOutput("Out",AudioChannelSet::stereo(),true)),state(*this,nullptr,"GranulistForge",layout()){
   for(int i=0;i<all;i++)raw[i]=state.getRawParameterValue(pid(i));
-  for(int i=0;i<4;i++){explore[i]=-1;cursor[i]=0;}
+  for(int i=0;i<4;i++){cursor[i]=0;}
  }
  int anchor()const{return 60+int(raw[4*Count+TargetKey]->load());}
  bool match(int i,bool infer){
@@ -86,7 +125,7 @@ struct Instrument final: AudioProcessor {
  void set(int index,float v){
   auto param=state.getParameter(pid(index));param->beginChangeGesture();param->setValueNotifyingHost(param->convertTo0to1(v));param->endChangeGesture();
  }
- void prepareToPlay(double rate,int)override{take.finish();held=-1;synth.prepare(float(rate));keyboard.reset();}
+ void prepareToPlay(double rate,int)override{if(live&&live->rate!=uint32_t(rate))stopLive();lastOutput={};join=0;take.finish();held=-1;synth.prepare(float(rate));keyboard.reset();}
  void releaseResources()override{take.finish();synth.panic();held=-1;}
  bool isBusesLayoutSupported(const BusesLayout& b)const override{return b.getMainOutputChannelSet()==AudioChannelSet::stereo();}
  void event(const MidiMessage& m){
@@ -106,36 +145,62 @@ struct Instrument final: AudioProcessor {
  }
  void processBlock(AudioBuffer<float>& buf,MidiBuffer& midi)override{
   ScopedNoDenormals noDenormals;buf.clear();if(buf.getNumChannels()<2)return;
+  if(!applying||synth.patch.main[Voices]<1){
   for(int i=0;i<4;i++){
    for(int j=0;j<Count;j++)synth.patch.layer[i][j]=raw[i*Count+j]->load();
-   synth.explore[i]=explore[i].load();
+
   }
   for(int j=0;j<Total;j++)synth.patch.main[j]=raw[4*Count+j]->load();
+  auto g=synth.patch.main;
+  for(int i=0;i<4;i++)synth.explore[i]=g[Touch+i]>.5f?g[TouchPosition+i]:g[Pin+i]>.5f?g[PinPosition+i]:-1;
+  if(previousStamp!=changeStamp.load()){previousStamp=changeStamp.load();join=1;joinFrom=lastOutput;}
+  }
+  if(live){
+   live->params(synth.patch);
+   if(initialNotes){
+    live->change(all+1,held>=0?1.f:0.f);
+    for(auto& v:synth.voice)if(v.key>=0&&!v.up){
+     unsigned char msg[]={static_cast<unsigned char>(144+(v.ch?v.ch-1:15)),static_cast<unsigned char>(v.key),static_cast<unsigned char>(std::clamp(int(v.vel*127),1,127))};
+     live->message(msg,3,0);
+    }
+    initialNotes=false;
+   }
+  }
   int desired=hold.load()?anchor():-1;
   if(desired!=held){
+   if(live){
+    live->change(all+1,desired>=0?1.f:0.f);
+    if(held>=0){unsigned char m[]={143,static_cast<unsigned char>(held),0};live->message(m,3,0);}
+    if(desired>=0){unsigned char m[]={159,static_cast<unsigned char>(desired),104};live->message(m,3,0);}
+   }
    if(held>=0)synth.off(held,0);
    if(desired>=0)synth.on(desired,0,.82f);
    held=desired;
   }
   if(auto play=getPlayHead())if(auto info=play->getPosition())if(auto tempo=info->getBpm())synth.bpm=clamp(float(*tempo),10,500);
+  if(live&&loggedTempo!=synth.bpm){loggedTempo=synth.bpm;live->change(all,loggedTempo);}
   keyboard.processNextMidiBuffer(midi,0,buf.getNumSamples(),true);
   auto it=midi.begin();float top=0;
   auto left=buf.getWritePointer(0),right=buf.getWritePointer(1);
   for(int j=0;j<buf.getNumSamples();j++){
-   while(it!=midi.end()&&(*it).samplePosition<=j){event((*it).getMessage());++it;}
-   auto z=synth.next();left[j]=z.l;right[j]=z.r;top=std::max(top,std::max(std::abs(z.l),std::abs(z.r)));
+   while(it!=midi.end()&&(*it).samplePosition<=j){auto metadata=*it;if(live)live->message(metadata.data,metadata.numBytes,j);event(metadata.getMessage());++it;}
+   auto z=synth.next();
+   if(join>0){float f=drift::smooth(join);z=z*(1-f)+joinFrom*f;join-=1.f/(.014f*synth.sr);}
+   lastOutput=z;left[j]=z.l;right[j]=z.r;top=std::max(top,std::max(std::abs(z.l),std::abs(z.r)));
   }
+  if(live)live->capture(left,right,buf.getNumSamples());
   take.capture(left,right,size_t(buf.getNumSamples()));motionX=synth.actualX;motionY=synth.actualY;
   midi.clear();peak=std::max(top,peak.load()*.9f);
   int count=0;for(auto& v:synth.voice)if(v.key>=0){if(!count)for(int i=0;i<4;i++)cursor[i]=v.layer[i].position;count++;}active=count;
  }
  void getStateInformation(MemoryBlock& data)override{
-  auto t=state.copyState();{const ScopedLock lock(getCallbackLock());for(int i=0;i<4;i++)t.setProperty("file"+String(i),paths[i],nullptr);}
+  auto t=state.copyState();t.setProperty("factoryIndex",selection.load(),nullptr);{const ScopedLock lock(getCallbackLock());for(int i=0;i<4;i++)t.setProperty("file"+String(i),paths[i],nullptr);}
   if(auto xml=t.createXml())copyXmlToBinary(*xml,data);
  }
  void setStateInformation(const void* data,int n)override{
   auto xml=getXmlFromBinary(data,n);if(!xml||!xml->hasTagName("GranulistForge"))return;
-  auto t=ValueTree::fromXml(*xml);state.replaceState(t);
+  auto t=ValueTree::fromXml(*xml);selection=std::clamp(int(t.getProperty("factoryIndex",-1)),-1,99);
+  state.replaceState(t);
   for(int i=0;i<4;i++){
    String path=t["file"+String(i)].toString();
    if(!File::isAbsolutePath(path)||!load(i,File(path),true))install(i,{},path);
@@ -217,7 +282,7 @@ struct Field: Component {
  }
 };
 struct Strip {
- TextButton file,leave,muteButton,solo,match;
+ TextButton file,leave,muteButton,solo,match,pin;
  ComboBox note;
  Slider tune,fine,hybrid,level;
  std::unique_ptr<State::SliderAttachment> sliders[4];
@@ -229,7 +294,66 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
  int lastMode=-1,maskView=0,previous=-1;
  TextButton xySources;
  bool drawing=false;
- bool saved=false;
+ ComboBox bank,patchName;
+ TextButton previousSound,nextSound,savePatch,openPatch;
+ int shown=-2;String customTitle;
+ static constexpr int base=4*Count;
+ void showIndex(int n){
+  shown=n;int group=n<0?0:n/10;
+  bank.setSelectedId(group+1,dontSendNotification);patchName.clear(dontSendNotification);
+  for(int i=group*10;i<group*10+10;i++)patchName.addItem(String(i+1).paddedLeft('0',3)+"   "+String(factory[i].title),i+1);
+  patchName.setTextWhenNothingSelected(customTitle.isEmpty()?"Choose a preset":customTitle);
+  patchName.setSelectedId(n+1,dontSendNotification);
+ }
+ void pick(int index){
+  int n=(index+100)%100;customTitle.clear();proc.selectSound(n);showIndex(n);status.clear();
+ }
+ void saveDesign(){
+  chooser=std::make_unique<FileChooser>("Save Forge recipe",File::getSpecialLocation(File::userDocumentsDirectory).getChildFile("My Pad.forge"),"*.forge");
+  Component::SafePointer<Editor> safe(this);
+  chooser->launchAsync(FileBrowserComponent::saveMode|FileBrowserComponent::warnAboutOverwriting,[safe](const FileChooser& fc){
+   if(!safe||fc.getResult()==File())return;
+   XmlElement design("ForgeRecipe");design.setAttribute("version",1);
+   for(int i=0;i<all;i++)if(i<4*Count?recipeLayer(i%Count):recipeMaster(i-4*Count))
+    design.setAttribute(pid(i),double(safe->value(i)));
+   safe->tell(design.writeTo(fc.getResult().withFileExtension("forge"))?"Recipe saved":"Could not save recipe");
+  });
+ }
+ void loadDesign(){
+  chooser=std::make_unique<FileChooser>("Open Forge recipe",File(),"*.forge");
+  Component::SafePointer<Editor> safe(this);
+  chooser->launchAsync(FileBrowserComponent::openMode|FileBrowserComponent::canSelectFiles,[safe](const FileChooser& fc){
+   if(!safe||fc.getResult()==File())return;
+   auto x=XmlDocument::parse(fc.getResult());
+   if(!x||!x->hasTagName("ForgeRecipe")||x->getIntAttribute("version")!=1){safe->tell("Invalid recipe");return;}
+   Patch p{};
+   for(int i=0;i<all;i++){
+    if(!(i<4*Count?recipeLayer(i%Count):recipeMaster(i-4*Count)))continue;
+    auto& d=schema[i];float v=float(x->getDoubleAttribute(pid(i),d.value));
+    if(!std::isfinite(v)||v<d.lo||v>d.hi){safe->tell("Invalid recipe value");return;}
+    if(d.step==1)v=std::round(v);
+    if(i<4*Count)p.layer[i/Count][i%Count]=v;else p.main[i-4*Count]=v;
+   }
+   safe->proc.applySound(p,-1);safe->customTitle=fc.getResult().getFileNameWithoutExtension();safe->showIndex(-1);
+  });
+ }
+ void pinLane(int i){
+  if(value(base+Pin+i)>.5f){proc.set(base+Pin+i,0);return;}
+  float x=proc.active.load()?clamp((proc.cursor[i].load()-startOf(i))/spanOf(i)):value(i*Count+Pos);
+  proc.set(base+PinPosition+i,x);proc.set(base+Pin+i,1);
+ }
+ int touchLane=-1;
+ void touch(int i,float x){
+  if(i!=touchLane){endTouch();touchLane=i;proc.state.getParameter(pid(base+TouchPosition+i))->beginChangeGesture();}
+  auto* param=proc.state.getParameter(pid(base+TouchPosition+i));
+  param->setValueNotifyingHost(param->convertTo0to1(x));
+  if(value(base+Touch+i)<.5f)proc.set(base+Touch+i,1);
+ }
+ void endTouch(){
+  if(touchLane<0)return;
+  proc.set(base+Touch+touchLane,0);proc.state.getParameter(pid(base+TouchPosition+touchLane))->endChangeGesture();touchLane=-1;
+ }
+ 
  std::vector<Point<float>> gesture;
  ComboBox bandMenu,starter;
  bool inserts=false;
@@ -284,24 +408,22 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   auto button=[&](TextButton& b,String t,std::function<void()> fn){b.setButtonText(t);b.onClick=fn;addAndMakeVisible(b);};
   button(xySources,"Blend sources",[this]{proc.set(4*Count+BlendXY,1-value(4*Count+BlendXY));});
   button(rackPage,"Inserts",[this]{inserts=!inserts;bind();});
-  button(capture,"REC AUDIO",[this]{
-   if(proc.take.active())proc.take.stop();
-   else if(!proc.take.ready()||saved){saved=false;if(!proc.take.start(proc.getSampleRate(),120))status="Start the audio engine before recording";}
+  button(capture,"REC LIVE",[this]{
+   if(proc.live){bool ok=proc.stopLive();tell(ok?"Saved stereo WAV, MIDI and performance log in Takes":"Recording incomplete. Check folder and disk space.");}
+   else{
+    auto dir=File::getSpecialLocation(File::userMusicDirectory).getChildFile("Forge Takes");
+    tell(proc.startLive(dir)?"Recording starts on the next audio block":"Recording unavailable. Check audio engine and Music folder.");
+   }
   });
-  button(exportTake,"Save WAV",[this]{
-   if(!proc.take.ready())return;
-   chooser=std::make_unique<FileChooser>("Export stereo 24-bit WAV",File::getSpecialLocation(File::userMusicDirectory).getChildFile("Granulist.wav"),"*.wav");
-   Component::SafePointer<Editor> safe(this);chooser->launchAsync(FileBrowserComponent::saveMode|FileBrowserComponent::warnAboutOverwriting,[safe](const FileChooser& fc){
-    if(!safe||fc.getResult()==File())return;
-    File dest=fc.getResult().withFileExtension("wav");
-    TemporaryFile tmp(dest);bool ok=false;
-    {std::ofstream stream(std::filesystem::u8path(tmp.getFile().getFullPathName().toStdString()),std::ios::binary);
-     ok=safe->proc.take.writeWave(stream);stream.close();ok=ok&&stream.good();}
-    if(ok&&tmp.overwriteTargetFileWithTemporary()){
-     safe->proc.take.releaseExportedStorage();safe->saved=true;safe->status="Recorded WAV saved";
-    }else safe->status="WAV export failed";
-   });
-  });
+  button(exportTake,"Takes",[this]{if(proc.lastTake.isDirectory())proc.lastTake.revealToUser();else File::getSpecialLocation(File::userMusicDirectory).getChildFile("Forge Takes").revealToUser();});
+  for(int i=0;i<10;i++)bank.addItem(String(families[i]),i+1);
+  addAndMakeVisible(bank);addAndMakeVisible(patchName);
+  bank.onChange=[this]{if(bank.getSelectedId())pick((bank.getSelectedId()-1)*10);};
+  patchName.onChange=[this]{if(patchName.getSelectedId())pick(patchName.getSelectedId()-1);};
+  button(previousSound,"<",[this]{pick(shown<0?99:shown-1);});
+  button(nextSound,">",[this]{pick(shown+1);});
+  button(savePatch,"Save",[this]{saveDesign();});button(openPatch,"Open",[this]{loadDesign();});
+  showIndex(proc.selection.load());
   bandMenu.addItemList({"Gain","Scan rate","Pitch"},1);bandMenu.setSelectedId(1,dontSendNotification);
   bandMenu.onChange=[this]{maskView=bandMenu.getSelectedId()-1;repaint();};addChildComponent(bandMenu);
   starter.addItemList({"Soft cloud","Glass keys","Bass pulse","Scatter","Bowed metal","Slow bloom","Tape swarm","Dry attacks"},1);
@@ -325,9 +447,10 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   };
   addAndMakeVisible(key);
   styles.addItemList({"Slow tides","Velvet choir","Glass horizon","Tape clouds","Deep orbit","Still air"},1);
-  styles.setTextWhenNothingSelected("Pad scenes");styles.onChange=[this]{int n=styles.getSelectedId();if(n)scene(n);styles.setSelectedId(0,dontSendNotification);};addAndMakeVisible(styles);
+  styles.setTextWhenNothingSelected("Legacy scenes");styles.onChange=[this]{int n=styles.getSelectedId();if(n)scene(n);styles.setSelectedId(0,dontSendNotification);};addAndMakeVisible(styles);
   for(int i=0;i<4;i++){
    auto& r=rows[i];int b=i*Count;
+   button(r.pin,"Pin",[this,i]{choose(i);pinLane(i);});
    button(r.file,"Load",[this,i]{browse(i);});
    button(r.leave,"x",[this,i]{proc.install(i,{},{});proc.set(i*Count+Solo,0);proc.set(i*Count+Original,0);choose(i);});
    button(r.muteButton,"M",[this,b]{proc.set(b+Enable,1-value(b+Enable));});
@@ -362,9 +485,9 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   button(reset,"Reset row",[this]{int base=slot*Count+(page==3?Mask+16*maskView:Curve);for(int i=0;i<(page==3?16:32);i++)proc.set(base+i,schema[base+i].value);});
   for(auto& f:fields)addAndMakeVisible(f);
   keys.setAvailableRange(24,108);keys.setLowestVisibleKey(36);keys.setKeyWidth(19);
-  addAndMakeVisible(keys);bind();setResizable(true,true);setResizeLimits(1100,750,1920,1260);setSize(1240,872);startTimerHz(25);
+  addAndMakeVisible(keys);bind();setResizable(true,true);setResizeLimits(1100,780,1920,1260);setSize(1240,908);startTimerHz(25);
  }
- ~Editor()override{proc.hold=false;for(auto& e:proc.explore)e=-1;setLookAndFeel(nullptr);}
+ ~Editor()override{endTouch();if(!proc.live)proc.hold=false;setLookAndFeel(nullptr);}
  void recipe(int n){
   int base=slot*Count;
   auto set=[&](int i,float v){proc.set(base+i,v);};
@@ -388,9 +511,12 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   if(statusUntil>0&&Time::getMillisecondCounterHiRes()>statusUntil){status.clear();statusUntil=0;}
   updateStrips();
   xySources.setColour(TextButton::textColourOffId,blend?accents[slot]:white);
-  if(proc.take.ready()&&proc.take.storageBytes()==0)saved=true;
-  capture.setEnabled(!proc.take.ready()||saved);capture.setButtonText(proc.take.active()?"STOP":"REC AUDIO");
-  exportTake.setEnabled(proc.take.ready()&&!saved);
+  if(shown!=proc.selection.load())showIndex(proc.selection.load());
+  if(proc.live){
+   int sec=int(proc.live->aw.load()/proc.live->rate);
+   capture.setButtonText(proc.live->fault||proc.live->overflow?"ERROR Stop":"Stop "+String(sec/60)+":"+String(sec%60).paddedLeft('0',2));
+  }else capture.setButtonText("REC LIVE");
+  capture.setColour(TextButton::buttonColourId,proc.live?Colour(0xff9e3633):Colour(0xff262d31));
   loop.setButtonText(value(4*Count+MotionRun)?"Stop loop":"Loop");repaint();
  }
  float value(int i)const{return proc.raw[i]->load();}
@@ -404,6 +530,7 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   tell(loaded?"Matched typical levels. Use the Level sliders to finish the blend.":"Load at least one recording first.");
  }
  void scene(int n){
+  proc.selection=-1;customTitle.clear();
   // Pad presets leave the source, tuning, range, level and solo choices untouched.
   for(int i=0;i<4;i++){
    auto set=[&](int j,float v){proc.set(i*Count+j,v);};
@@ -444,6 +571,7 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   autoLoad.setButtonText(matchNew?"Auto on":"Auto off");light(autoLoad,matchNew,accents[0]);
   for(int i=0;i<4;i++){
    auto& r=rows[i];int b=i*Count;
+   light(r.pin,value(base+Pin+i)>.5f,accents[i]);
    light(r.muteButton,!value(b+Enable),Colour(0xffee917a));
    light(r.solo,value(b+Solo)>.5f,accents[i]);
    r.note.setSelectedId(1+int(value(b+Original)),dontSendNotification);
@@ -487,28 +615,31 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
    if((page==7||page==3)&&i<8)j=b+sourceRow[i];
    if(page==4)j=b+Routes+3*(i%8)+i/8;
    if(page==5&&inserts)j=g+Insert+i;
+   if(page==7&&i>=13)if(i<=15)j=i==13?b+Pan:i==14?g+RecipeGain:b+Spread;
    fields[i].bind(proc,graph()&&i>=16?-1:j,c);
   }
   updateFields();updateStrips();resized();repaint();
  }
  void resized()override{
   int w=getWidth(),h=getHeight();if(!w||!h)return;
-  laneHeight=std::clamp((h-432)/5,65,110);
-  int info=std::clamp(w/6,174,238),right=std::clamp(w*38/100,411,590);
+  bank.setBounds(17,53,175,28);previousSound.setBounds(201,53,30,28);patchName.setBounds(235,53,221,28);nextSound.setBounds(460,53,30,28);
+  savePatch.setBounds(w-155,53,65,28);openPatch.setBounds(w-86,53,69,28);
+  laneHeight=std::clamp((h-468)/5,65,110);
+  int info=std::clamp(w/6,187,238),right=std::clamp(w*38/100,411,590);
   int afterWave=w-18-right;
   for(int i=0;i<4;i++){
-   auto& r=rows[i];int y=57+i*laneHeight;
+   auto& r=rows[i];int y=91+i*laneHeight;
    r.rect={16,y,w-32,laneHeight-4};
    r.wave={info+20,y+7,afterWave-info-34,laneHeight-18};
    int cy=y+laneHeight-33;
-   r.file.setBounds(29,cy,67,23);r.muteButton.setBounds(101,cy,24,23);
-   r.solo.setBounds(129,cy,24,23);r.leave.setBounds(157,cy,23,23);
+   r.file.setBounds(26,cy,56,23);r.muteButton.setBounds(85,cy,22,23);
+   r.solo.setBounds(110,cy,22,23);r.pin.setBounds(135,cy,34,23);r.leave.setBounds(172,cy,21,23);
    int x=afterWave,pair=(right-88)/2,high=y+(laneHeight-4)/2;
    r.note.setBounds(x,high-25,67,24);r.match.setBounds(x,high+3,67,23);
    r.tune.setBounds(x+108,high-26,pair-34,24);r.fine.setBounds(x+108,high+2,pair-34,24);
    r.hybrid.setBounds(x+pair+118,high-26,pair-43,24);r.level.setBounds(x+pair+118,high+2,pair-43,24);
   }
-  top=62+4*laneHeight;
+  top=96+4*laneHeight;
   int hx=w-785;
   key.setBounds(hx+51,13,66,29);matchAll.setBounds(hx+123,13,84,29);autoLoad.setBounds(hx+212,13,68,29);
   hold.setBounds(hx+293,13,66,29);styles.setBounds(hx+371,13,135,29);
@@ -569,17 +700,18 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
    int i=moving;
    if(audition){
     int j=lane(e.getPosition());
-    if(j>=0&&j!=moving&&source(j)){proc.explore[moving]=-1;moving=j;i=j;}
-    proc.explore[i]=localX(i,e.x);return;
+    if(j>=0&&j!=moving&&source(j)){endTouch();moving=j;i=j;}
+    touch(i,localX(i,e.x));return;
    }
    float x=localX(i,e.x);int b=i*Count;
+   if(value(base+Pin+i)>.5f){proc.set(base+PinPosition+i,x);return;}
    if(handle==1){proc.set(b+Depth,x-value(b+Pos));if(value(b+Travel)==0)proc.set(b+Travel,3);}
    else{float end=clamp(value(b+Pos)+value(b+Depth));proc.set(b+Pos,x);proc.set(b+Depth,end-x);}
    return;
   }
   if(drag<0)return;
   float x=clamp(float(e.x-plot.getX())/plot.getWidth()),y=1-clamp(float(e.y-plot.getY())/plot.getHeight());
-  if(e.mods.isRightButtonDown())proc.explore[drag]=x;
+  if(e.mods.isRightButtonDown())touch(drag,x);
   else if(page==6){if(drawing)gesture.emplace_back(x,1-y);proc.set(4*Count+X,x);proc.set(4*Count+Y,1-y);}
   else if(page==2||page==3){int n=page==2?32:16,index=std::min(n-1,int(n*x)),base=drag*Count+(page==2?Curve:Mask+16*maskView);
    if(previous<0)previous=index;
@@ -588,7 +720,7 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
    previous=index;}
   else proc.set(drag*Count+Pos,x);
  }
- void mouseUp(const MouseEvent&)override{if(moving>=0){proc.explore[moving]=-1;moving=-1;}if(drag>=0)proc.explore[drag]=-1;drag=-1;previous=-1;
+ void mouseUp(const MouseEvent&)override{endTouch();moving=-1;drag=-1;previous=-1;
   if(drawing&&page==6&&!gesture.empty()){
    for(int i=0;i<64;i++){
     auto v=gesture[(gesture.size()-1)*i/63];
@@ -602,6 +734,7 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   auto label=[&](String t,int x,int y,int width,float size,Colour color){
    g.setColour(color);g.setFont(size);g.drawText(t,x,y,width,23,Justification::centredLeft,true);
   };
+  label(shown>=0?String(factory[shown].character):String("100 pad presets   /   Select a bank or use the arrows"),505,55,w-669,13,mute);
   label("DRIFT   /   GRANULIST",18,16,203,18,white);
   label("FORGE",221,16,77,17,accents[1]);
   label("ROOT",w-734-46,16,43,12,mute);
@@ -652,13 +785,17 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
     g.fillRoundedRectangle(float(at-4),float(upper?wave.getY():wave.getBottom()-6),9.f,6.f,1.f);
    };
    marker(start,Colour(0xff70f7b5),true);marker(dest,Colour(0xffff847e),false);
+   if(value(base+Pin+i)>.5f){
+    int px=coord(value(base+PinPosition+i));
+    g.setColour(col);g.fillRect(px-2,wave.getY(),4,wave.getHeight());g.fillEllipse(float(px-6),float(mid-6),12.f,12.f);
+   }
    if(proc.active.load()&&enabled){
     int at=x+int(proc.cursor[i].load()*(pw-1));
     g.setColour(white);g.drawVerticalLine(at,float(wave.getY()),float(wave.getBottom()));
    }
    if(laneHeight<76){g.setColour(ink.withAlpha(.85f));g.fillRect(x+2,wave.getY(),153,18);label(detect,x+6,wave.getY()-2,148,11,white);}
   }
-  String hints[]={"Drag green start and red destination   /   Right-drag across recordings to explore","Grain controls follow the engine. Link adds a second source.","Draw a path and select Draw under Travel or Wave.","Paint partial gain, motion or pitch.","Each column routes a source to a target. Negative depth inverts the effect.","Master effects   /   Raise Freeze during a sustained note.","","Layer range, velocity and tracking   /   Global voices and expression"};
+  String hints[]={"Pin and drag to stay in place   /   Right-drag to explore","Grain controls follow the engine. Link adds a second source.","Draw a path and select Draw under Travel or Wave.","Paint partial gain, motion or pitch.","Each column routes a source to a target. Negative depth inverts the effect.","Spectral hold sustains the output. Pin stops a waveform.","","Layer range, velocity and tracking   /   Global voices and expression"};
   int mode=int(value(slot*Count+Engine));
   if(page==3&&(mode==0||mode==2||mode>5))hints[page]="Choose Spectral, Additive, Resynthesis or Modal to use this mask.";
   if(page==5&&inserts)hints[5]="Set processing order above. Mix controls stay in their labelled positions.";

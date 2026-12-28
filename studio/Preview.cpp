@@ -24,11 +24,22 @@ int main(int argc,char** argv){
   if(int(p->raw[k*studio::Count+studio::Tune]->load())!=forge::closest(notes[k]%12,5))return 10;
  }
  p->set(studio::Fine,7);
+ for(int i=0;i<100;i++){
+  p->selectSound(i);
+  if(p->raw[studio::Count+studio::Tune]->load()!=5||std::abs(p->raw[studio::Fine]->load()-7)>.01)return 11;
+ }
+ p->selectSound(0);
+ p->set(4*studio::Count+studio::Pin+1,1);
+ p->set(4*studio::Count+studio::PinPosition+1,.39f);
  juce::MemoryBlock state;p->getStateInformation(state);p->set(studio::Fine,1);p->setStateInformation(state.getData(),int(state.getSize()));
  if(std::abs(p->raw[studio::Fine]->load()-7)>.01||!p->samples[3])return 4;
  juce::MidiBuffer midi;midi.addEvent(juce::MidiMessage::noteOn(1,65,.85f),17);
+ if(!p->startLive(dir))return 12;
  if(!p->take.start(48000,3))return 7;
  p->processBlock(audio,midi);p->take.finish();
+ if(!p->stopLive())return 13;
+ if(p->lastTake.getChildFile("Audio-1.wav").getSize()!=44+96000*6||p->lastTake.getChildFile("Notes.mid").getSize()<34||p->lastTake.getChildFile("Performance.csv").getSize()<1000)return 14;
+ if(p->selection!=0||std::abs(p->cursor[1].load()-.39f)>.001f)return 15;
  if(!p->take.ready()||p->take.count()!=96000)return 8;
  if(!(audio.getMagnitude(0,96000)>.0001f)||audio.getMagnitude(0,17)!=0)return 5;
  auto ui=std::make_unique<studio::Editor>(*p);

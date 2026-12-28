@@ -1,5 +1,5 @@
 DRIFT GRANULIST  /  FORGE
-2.2.0 beta | Windows x64 VST3 instrument
+2.3.0 beta | Windows x64 VST3 instrument
 
 INSTALL
 Copy the entire Drift Granulist Forge.vst3 directory to
@@ -15,7 +15,7 @@ BUILD A PAD IN A MINUTE
    a question mark in a source note menu, select its original note first.
 3. Press Balance to bring the four sources to similar starting levels.
    Press Hold to audition the chosen root. Turn Hold off to play normally.
-4. Pick a Pad scene. Start with Slow tides. Move the red handle on each
+4. Pick a bank and preset. Start with Amber Linen. Move the red handle on each
    waveform to a different part of the recording. Right-drag to explore
    without changing the saved path. Release to resume the programmed cycle.
 5. Raise Synth for a stronger pitched centre. Lower it for more of the
@@ -68,6 +68,38 @@ Unison spreads the oscillators in cents. Air controls brightness, Drift
 moves the pitch gently and Breath varies brightness. Synth oct shifts the
 oscillator part independently. A recording must be loaded for a lane to play.
 
+100 FACTORY PRESETS
+
+Choose a family in the strip above the waveforms. Select a preset or
+use the arrows to step through all 100. Each uses your own recordings.
+Try different sources in the same order when comparing patches. The bank
+keeps your source files, trim, levels and tuning. It changes the sound
+design, paths and effects, so save a favourite before moving on.
+Save and Open exchange .forge recipes. Keep the DAW project for a complete
+snapshot with source paths. The displayed factory name is the starting
+point, even after further edits.
+
+PIN A GRAIN
+
+Click Pin while a lane is moving to hold its current centre. Drag across
+the pinned waveform to place it anywhere inside the trimmed region.
+Right-drag for a temporary audition. Release to return to the pin.
+Click Pin again to resume motion. Sustain a note or use Hold to listen.
+Grains can still spread around the centre. Reduce spray for a tighter spot.
+Spectral hold in the effects is separate. It sustains processed sound.
+
+RECORD A PERFORMANCE
+
+Press REC LIVE before playing and press the same button to stop. Leave
+time for the tail. Takes reveals Music/Forge Takes. Audio-1.wav is the
+stereo 24-bit output including the gestures and effects you heard before
+the DAW mixer. Long takes continue into numbered parts. Notes.mid carries
+performance MIDI on an elapsed-time grid. Performance.csv documents
+parameter changes at audio block boundaries. Record host automation in
+Write or Touch for editable moves. Neither sidecar reconstructs file changes
+or replaces the audio. Stop before changing sample rate or closing the DAW.
+Keep disk space available and check the status when stopping.
+
 SIX PAD SCENES
 
 Slow tides      Long grains move in separate cycles of 13, 17, 21 and 25 s.
@@ -114,9 +146,8 @@ Trace XY records a drawn path and loops it over the chosen duration.
 
 Process holds master effects. Inserts opens an eight-slot chain. Each effect
 runs at its first assigned slot. Its mix control stays in its labelled
-position. Imprint takes 128 samples from its donor. Raise Freeze during
-playback and lower it to clear. REC AUDIO captures up to two minutes, then
-Stop and Save WAV export a stereo 24-bit file.
+position. Imprint takes 128 samples from its donor. Raise Spectral hold during
+playback and lower it to clear.
 
 Play sets keyboard range, anchor, velocity, key tracking and release triggers.
 It also contains global polyphony, glide and expression. Set one voice for

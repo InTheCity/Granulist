@@ -64,7 +64,7 @@ inline std::array<Spec,all> specs(){
  Spec global[]={
   {"Output",.55f,0,2},{"Voices",8,1,32,1},{"Glide s",0,0,3},{"Bend st",2,1,96,1},{"Wheel",.5f,-1,1},{"Tuning ct",0,-100,100},{"Pressure",.45f,-1,1},{"Slide",.5f,-1,1},
   {"Filter","Bypass|Low pass|Band pass|High pass|Notch"},{"Cutoff Hz",6000,25,20000},{"Resonance",.15f},{"Drive",0.f},{"Fold",0.f},{"Crush",0.f},{"Comb",0.f},{"Feedback",.3f},
-  {"Chorus",0.f},{"Delay",0.f},{"Shimmer",0.f},{"Freeze",0.f},{"Room",0.f},{"Tail",.25f},{"Width",1,0,2},{"Order","Drive first|Filter first"},
+  {"Chorus",0.f},{"Delay",0.f},{"Shimmer",0.f},{"Spectral hold",0.f},{"Room",0.f},{"Tail",.25f},{"Width",1,0,2},{"Order","Drive first|Filter first"},
   {"X",.5f},{"Y",.5f},{"Morph",0.f},{"Mutation",0.f},{"Seed",42,1,9999,1},{"Repeat",toggle},{"Octave",0,-4,4,1},{"Legato",toggle}
  };
  static_assert(sizeof(global)/sizeof(Spec)==Knobs);
@@ -88,6 +88,12 @@ inline std::array<Spec,all> specs(){
  p[Bloom]=Spec("Bloom",.235f);
  p[BloomTime]=Spec("Bloom s",4.6f,.35f,14.f);
  p[BlendXY]=Spec("XY sources",toggle);
+ for(int i=0;i<4;i++){
+  std::string lane=" "+std::to_string(i+1);
+  p[Pin+i]=Spec("Pin"+lane,toggle);p[PinPosition+i]=Spec("Pinned position"+lane,.5f);
+  p[Touch+i]=Spec("Explore"+lane,toggle);p[TouchPosition+i]=Spec("Explore position"+lane,.5f);
+ }
+ p[RecipeGain]=Spec("Patch gain",1,0,2);
  return out;
 }
 }

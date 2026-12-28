@@ -93,7 +93,7 @@ enum Master {
  Chorus,Delay,Shimmer,Freeze,Room,Decay,Width,Order,
  X,Y,Morph,Variation,Seed,Lock,Octave,Legato,
  Knobs,Scenes=Knobs+8,MotionTime=Scenes+32,MotionRun,PathX,PathY=PathX+64,Insert=PathY+64,Wow=Insert+8,ShiftWet,Formant,Imprint,Phaser,Diffusion,SplitDrive,Rotate,
- Wobble,PitchShift,Vowel,IRPos,IRSource,Sweep,DiffuseTail,Post,BlendXY,TargetKey,AutoTune,Bloom,BloomTime,Total
+ Wobble,PitchShift,Vowel,IRPos,IRSource,Sweep,DiffuseTail,Post,BlendXY,TargetKey,AutoTune,Bloom,BloomTime,Pin,PinPosition=Pin+4,Touch=PinPosition+4,TouchPosition=Touch+4,RecipeGain=TouchPosition+4,Total
 };
 struct Patch {float layer[4][Count]{},main[Total]{};};
 struct Expression {float bend=0,pressure=0,slide=.5f,wheel=0;};
@@ -180,7 +180,7 @@ struct Layer {
               Expression e,float note,float vel,float sr,float bpm,float dt,float explore,int chord){
   std::copy_n(config,Count,p);
   float speed=p[Speed]*(p[Sync]?bpm/60:1);
-  cycle+=dt*speed;
+  if(explore<0)cycle+=dt*speed;
   lfo=frac(lfo+dt*p[Lfo]*(p[Sync]?bpm/60:1));
   float t=frac(lfo+p[Phase]),path=frac(cycle+p[Offset]);
   int step=int(t*p[Steps]);
@@ -206,7 +206,7 @@ struct Layer {
   wanted=mix(start,end,wanted);
   int count=int(s.frames.size());
   frame=std::min(count-1,int(wanted*count));
-  if(p[Seek]||p[Engine]==7){
+  if(explore<0&&(p[Seek]||p[Engine]==7)){
    float best=-1e9f;int winner=frame;
    for(int j=std::max(0,frame-12);j<=std::min(count-1,frame+12);j++){
     if(j<float(count)*start-1||j>float(count)*end)continue;
@@ -216,6 +216,7 @@ struct Layer {
    }
    wanted=clamp((winner+.5f)/count,start,end);
   }
+  if(explore>=0){velocity=0;p[Inertia]=0;}
   if(age==0)position=wanted;
   velocity+=(wanted-position)*clamp(dt/(.001f+p[Inertia]*.14f));
   velocity*=.1f+.78f*p[Inertia];
@@ -236,7 +237,7 @@ struct Layer {
    const Frame& b=donor?donor->frames[std::min(int(donor->frames.size())-1,int(position*donor->frames.size()))]:s.frames[frame];
    for(int j=0;j<bands;j++){
     if(age==0)scanPos[j]=position;
-    if(p[BandRate+j]==1)scanPos[j]=position;
+    if(explore>=0||p[BandRate+j]==1)scanPos[j]=position;
     else scanPos[j]=start+(end-start)*frac((scanPos[j]-start)/(end-start)+dt*speed*p[BandRate+j]);
     const Frame& a=s.frames[std::min(count-1,int(scanPos[j]*count))];
     float freq=hzNote*(j+1);
@@ -382,8 +383,9 @@ struct Rack {
   float mid=(v.l+v.r)*.5f,side=(v.l-v.r)*.5f*g[Width];
   Stereo next{mid+side,mid-side};
   hp=next+prev*(-1)+hp*.998f;prev=next;
-  if(volume<0)volume=g[Volume];
-  volume+=.01f*(g[Volume]-volume);
+  float targetGain=g[Volume]*g[RecipeGain];
+  if(volume<0)volume=targetGain;
+  volume+=.01f*(targetGain-volume);
   return {drift::softLimit(hp.l*volume),drift::softLimit(hp.r*volume)};
  }
 };
