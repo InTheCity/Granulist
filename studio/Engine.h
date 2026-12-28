@@ -541,6 +541,7 @@ struct Synth {
     bool firstWindow=!seek.primed;
     if(g[Finder]||g[ProbeOn]||seek.probing||seek.primed){
      int idx=std::clamp(int(g[FindY]*3+.5f),0,3);
+     seek.age=double(framesPlayed-v.born)/sr;
      seek.update(g,patch.layer[idx]+Curve,sound[idx],v.vel,32/sr,sr,bpm,fresh,v.mouse);
     }
     bool primeAway=seek.probing&&!v.awayReady;
