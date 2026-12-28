@@ -1,5 +1,5 @@
 DRIFT GRANULIST  /  FORGE
-2.4.0 beta | Windows x64 VST3 instrument
+2.5.0 beta | Windows x64 VST3 instrument
 
 INSTALL
 Copy the entire Drift Granulist Forge.vst3 directory to
@@ -124,19 +124,53 @@ to 190 ms. These limits keep faster settings from your selected patch.
 
 FOUR-WAY SEEKER
 
-Play a note or engage Hold. Turn on Seeker beside Save. Shift-drag from
-your chosen start to draw a window on the waveforms. Drag its centre
-horizontally to scan and vertically to crossfade between recordings.
-Drag a side to change its width. Top and bottom resize its height from one
-to four lanes. Click elsewhere to move it. A window halfway between two
-rows mixes both. Empty and muted sources are silent. Solo still applies.
+The switch is on the waveform toolbar, directly above the recordings.
+Click Seeker ON and start playing the waveforms with the mouse.
+With Click plays selected, a click previews the root while the mouse
+is down. Short taps get a brief minimum gate. Choose Keys only for live
+MIDI work. Engage Hold to keep playing between gestures.
 
-New grains loop inside the window while earlier grains finish naturally.
-Wavetable and spectral engines follow its centre. A fully synthetic lane
-can change less with position. The window respects each lane's trim.
-Seeker temporarily takes over position and source weights. Switch it off
-to return to your existing pins, motion and source blend. Its position,
-size and switch are host parameters. Save the DAW project to retain them.
+TARGET    Click a new position or drag the orange window. Move between
+          rows to blend. A one-lane window stays on that source throughout
+          the waveform, then crossfades through the gap between rows.
+          Shift-drag to draw a box. Ctrl-drag changes width around its
+          centre. Resize by dragging the sides or vertical handles.
+          Moving the target by hand switches movement back to Manual.
+EXPLORE   Press and hold the right button anywhere across the four rows.
+          Drag the violet window across or between recordings. Release to
+          fade back to the main path, which continued while you explored.
+          Explore does not move the target or overwrite its movement.
+          Adjust Explore width, Enter s and Back s on the Seeker page.
+RETURN    Enable Return and use the upper half of a waveform to place the
+          pink start. Use the lower half for the orange destination.
+          Every new MIDI note begins at START, waits for Start hold, then
+          moves to TARGET over To target. Centre and Left edge choose the
+          initial position. START has priority over right-click Explore
+          at the beginning of a new key. Mouse-only previews go directly
+          to the material under the pointer. Play a new note to hear START.
+
+Use Settings or the Seeker tab for all controls. Movement includes one-shot,
+loop, ping pong, reverse, jumps, roam, full loop and scatter. Drawn path
+uses the Motion curve of the destination lane. Transient, brightness and
+harmonic modes look for features near the target. Brightness specifies the
+desired brightness. Travel limits the search or motion range. Cycle runs
+in seconds or beats at the current tempo. Grain glide smooths horizontal
+movement. Lane glide smooths changes between sources.
+
+Width mode changes the extraction span. Try Breathe or Triangle for a
+continuous change, Random for stepped changes, Envelope for a swell per
+key, Beat pulse for tempo-relative pulses, Velocity for key strength or
+Macro 6 for manual modulation. Width depth sets its range. Width Hz
+applies to Breathe, Random, Envelope and Triangle. The white line follows
+the latest main voice. Existing grains finish in their original windows.
+
+Seeker respects trims. Muted and empty lanes can be silent. Wavetable
+and spectral engines use the current position. A pure oscillator may
+change very little as you scan. Turn Seeker off to restore paths, pins
+and the XY source blend. Outside Seeker, right-drag keeps the original
+Forge lane audition. Save the DAW session for Seeker settings. Temporary
+mouse gates and right-click Explore are released when a project loads.
+Explore temporarily runs additional voices. Reduce polyphony if needed.
 
 DEEPER EDITING
 

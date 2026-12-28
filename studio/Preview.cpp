@@ -54,12 +54,45 @@ int main(int argc,char** argv){
  juce::MidiBuffer notesIn;notesIn.addEvent(juce::MidiMessage::noteOn(1,65,.86f),0);
  p->processBlock(audio,notesIn);
  if(std::abs(p->cursor[1].load()-.57f)>.002f||p->synth.weights[1]<.5f||p->synth.weights[2]<.5f)return 18;
- for(int i=0;i<8;i++){
-  if(i==1)p->set(b+Finder,0);
+ // Use real JUCE mouse events on the same four-row editor shipped in the plug-in.
+ auto pointer=[&](int row,float x,float y,int mods){
+  auto w=ui->rows[row].wave;
+  juce::Point<float> point(w.getX()+w.getWidth()*x,w.getY()+w.getHeight()*y);
+  auto now=juce::Time::getCurrentTime();
+  return juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(),point,juce::ModifierKeys(mods),1.f,0.f,0.f,0.f,0.f,ui.get(),ui.get(),now,point,now,1,false);
+ };
+ auto left=juce::ModifierKeys::leftButtonModifier,right=juce::ModifierKeys::rightButtonModifier;
+ auto act=[&](int blocks){
+  juce::AudioBuffer<float> shortAudio(2,256);juce::MidiBuffer empty;
+  for(int block=0;block<blocks;block++)p->processBlock(shortAudio,empty);
+ };
+ auto target=pointer(2,.76f,.78f,left);
+ ui->mouseDown(target);ui->mouseUp(target);
+ auto val=[&](int k){return p->raw[b+k]->load();};
+ if(std::abs(val(FindX)-.76f)>.01||std::abs(val(FindY)-2.f/3)>.01){std::cerr<<"Target failed";return 19;}
+ p->set(b+HomeOn,1);
+ auto home=pointer(0,.31f,.21f,left);ui->mouseDown(home);ui->mouseUp(home);
+ if(std::abs(val(HomeX)-.31f)>.01||std::abs(val(FindX)-.76f)>.01){std::cerr<<"Start failed";return 20;}
+ auto away=pointer(1,.42f,.65f,right),far=pointer(3,.56f,.72f,right);
+ ui->mouseDown(away);act(64);ui->mouseDrag(far);act(48);
+ if(val(ProbeY)<.99f||p->depth.load()<.95f||std::abs(val(FindX)-.76f)>.01){std::cerr<<"Explore failed";return 21;}
+ for(int i=0;i<9;i++){
+  if(i==1){
+   ui->mouseUp(far);act(140);
+   if(p->depth.load()>.001f||val(ProbeOn)>.5f||std::abs(val(FindX)-.76f)>.01){std::cerr<<"Release failed";return 22;}
+   p->set(b+Finder,0);
+  }
+  if(i==8)p->set(b+Finder,1);
   ui->page=i;ui->bind();
   auto image=ui->createComponentSnapshot(ui->getLocalBounds());
   auto output=dir.getChildFile("Forge-"+juce::String(i)+".png").createOutputStream();
   if(!output||!juce::PNGImageFormat().writeImageToStream(image,*output)){std::cerr<<"Forge check failed at line "<<__LINE__<<" see return code"<<std::endl;return 6;}
  }
+ p->synth.panic();
+ ui->mouseDown(target);act(28);
+ if(!p->active.load()){std::cerr<<"Mouse gate failed";return 23;}
+ ui->mouseUp(target);act(96);
+ if(p->active.load()){std::cerr<<"Mouse release failed";return 24;}
+ std::cout<<"Passed target, start, right-drag, return and pointer gate checks"<<std::endl;
  return 0;
 }

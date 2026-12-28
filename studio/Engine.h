@@ -94,8 +94,12 @@ enum Master {
  X,Y,Morph,Variation,Seed,Lock,Octave,Legato,
  Knobs,Scenes=Knobs+8,MotionTime=Scenes+32,MotionRun,PathX,PathY=PathX+64,Insert=PathY+64,Wow=Insert+8,ShiftWet,Formant,Imprint,Phaser,Diffusion,SplitDrive,Rotate,
  Wobble,PitchShift,Vowel,IRPos,IRSource,Sweep,DiffuseTail,Post,BlendXY,TargetKey,AutoTune,Bloom,BloomTime,Pin,PinPosition=Pin+4,Touch=PinPosition+4,TouchPosition=Touch+4,RecipeGain=TouchPosition+4,
- PlayFeel,ChangeTime,Finder,FindX,FindY,FindWidth,FindHeight,ColourXY,Total
+ PlayFeel,ChangeTime,Finder,FindX,FindY,FindWidth,FindHeight,ColourXY,
+ SeekMotion,SeekSeconds,SeekRange,SeekGlide,HomeOn,HomeX,HomeY,HomeWidth,HomeHold,HomeTravel,HomeEdge,SeekMix,
+ WidthLaw,WidthAmount,WidthSpeed,ClickKeys,ProbeWidth,ProbeEnter,ProbeExit,SeekBright,
+ SeekSync,ProbeOn,ProbeX,ProbeY,MouseGate,Total
 };
+#include "Seeker.h"
 struct Patch {float layer[4][Count]{},main[Total]{};};
 struct Expression {float bend=0,pressure=0,slide=.5f,wheel=0;};
 struct Grain {double pos=0,inc=0;float pan=0,phase=1,step=0;int bank=0;double regionLo=0,regionSpan=0;};
@@ -186,7 +190,7 @@ struct Layer {
  int frame=0,mode=-1;
  drift::RNG rng;
  void control(const Sound& s,const Sound* donor,const float* config,const float* global,const float* macros,
-              Expression e,float note,float vel,float sr,float bpm,float dt,float explore,int chord){
+              Expression e,float note,float vel,float sr,float bpm,float dt,float explore,int chord,const SeekWindow* region=nullptr){
   std::copy_n(config,Count,p);
   p[Atk]=std::min(attackLimit,p[Atk]);p[Dec]=std::min(decayLimit,p[Dec]);p[Sus]=std::min(sustainLimit,p[Sus]);
   if(global[ColourXY]){
@@ -198,13 +202,13 @@ struct Layer {
    p[Pos]=mix(p[Pos],.82f,macros[6]);p[Depth]*=1-macros[6];
    p[Unison]=mix(p[Unison],24.f,macros[7]);
   }
-  bool wasSeeking=seeking;seeking=global[Finder]>.5f;
+  bool wasSeeking=seeking;seeking=region!=nullptr;
   if(wasSeeking!=seeking)clock=0;
   if(seeking){
-   float lo=p[Start],span=std::max(.0001f,p[End]-lo),w=clamp(global[FindWidth],.01f,1.f);
+   float lo=p[Start],span=std::max(.0001f,p[End]-lo),w=region->width;
    float size=std::min(w,span);
-   p[Start]=lo+clamp(global[FindX]-.5f*size-lo,0,span-size);
-   p[End]=p[Start]+size;explore=.5f;
+   p[Start]=lo+clamp(region->x-.5f*size-lo,0,span-size);
+   p[End]=p[Start]+size;explore=region->edge?0.f:.5f;
   }
   float speed=p[Speed]*(p[Sync]?bpm/60:1);
   if(explore<0)cycle+=dt*speed;
@@ -224,6 +228,7 @@ struct Layer {
   for(int i=Routes;i<Curve;i+=3){
    int d=int(p[i+1]);p[destinations[d]]+=mod[int(p[i])]*ranges[d]*p[i+2];
   }
+  if(region&&region->scatter)p[Spray]=p[End]-p[Start];
   float x=path*31;int k=std::min(30,int(x));
   float traj[]={0.f,path,1-path,.5f-.5f*sine(path+.25f),mix(p[Curve+k],p[Curve+k+1],x-k),walk,random,
                 clamp(cycle),1-std::exp(-6*cycle)*std::cos(cycle*12)};
@@ -361,7 +366,10 @@ struct Layer {
  float incState[bands]{},right=0;
 };
 struct Voice {
- Layer layer[4];
+ Layer layer[4],away[4];
+ Seeker seeker;
+ bool mouse=false,awayReady=false;
+ float hand[4]{},alt[4]{},dest[4]{},altDest[4]{};
  int key=-1,ch=0;
  bool up=false,held=false;
  float fade=1,fadeStep=0;
@@ -449,6 +457,7 @@ struct Synth {
    auto& l=v.layer[i];l.release=l.env/(sr*std::min(l.releaseLimit,patch.layer[i][Rel]));
    if(patch.layer[i][ReleaseOnly]){l.age=0;l.env=1;l.release=1/(sr*std::min(l.releaseLimit,patch.layer[i][Rel]));}
   }
+  if(v.awayReady)for(int i=0;i<4;i++)v.away[i].release=v.layer[i].release;
   tick=0;
  }
  void off(int key,int ch){
@@ -458,7 +467,7 @@ struct Synth {
   pedal[ch]=on;
   if(!on)for(auto& v:voice)if(v.key>=0&&v.held&&!pedal[1]&&!pedal[v.ch])release(v);
  }
- void on(int key,int ch,float vel){
+ void on(int key,int ch,float vel,bool mouse=false){
   auto g=patch.main;
   int cap=std::clamp(int(g[Voices]),1,32);
   int feel=int(g[PlayFeel]);bool handoff=false;
@@ -478,7 +487,8 @@ struct Synth {
   if(v.key>=0)tail+=v.last;
   float old=v.key<0?float(key):v.note;
   v=Voice{};v.note=g[Glide]?old:float(key);v.key=key;v.ch=ch;v.vel=vel;v.stamp=++stamp;v.born=framesPlayed;
-  for(auto& l:v.layer)l.articulation(feel,handoff,g[ChangeTime]);
+  v.mouse=mouse;v.seeker.rng.x=1+uint32_t(stamp)*747u;
+  for(auto& l:v.layer){l.articulation(feel,handoff,g[ChangeTime]);if(mouse){l.attackLimit=.024f;l.releaseLimit=.23f;}}
   for(int i=0;i<4;i++)v.layer[i].rng.x=1+uint32_t(g[Seed])+113*i+key*31+uint32_t(g[Lock]?0:stamp*57);
   for(int i=0;i<4;i++)v.layer[i].oscillatorRng.x=v.layer[i].rng.x^0x8b9f2199u;
   tick=0;
@@ -526,18 +536,60 @@ struct Synth {
     v.note+=clamp(float(v.key)-v.note,-384/(sr*g[Glide]+.001f),384/(sr*g[Glide]+.001f));
     Expression e=exp[v.ch];if(v.ch!=1){e.bend+=exp[1].bend*2/g[Bend];e.wheel=std::max(e.wheel,exp[1].wheel);}
     e.pressure=std::max(v.pressure,e.pressure);
+    auto& seek=v.seeker;
+    bool fresh=framesPlayed==v.born;
+    bool firstWindow=!seek.primed;
+    if(g[Finder]||g[ProbeOn]||seek.probing||seek.primed){
+     int idx=std::clamp(int(g[FindY]*3+.5f),0,3);
+     seek.update(g,patch.layer[idx]+Curve,sound[idx],v.vel,32/sr,sr,bpm,fresh,v.mouse);
+    }
+    bool primeAway=seek.probing&&!v.awayReady;
+    if(primeAway){
+     for(int i=0;i<4;i++){
+      v.away[i]=v.layer[i];auto& l=v.away[i];
+      for(auto& grain:l.grains)grain.phase=1;
+      l.clock=0;l.seeking=false;l.rng.x^=0xd1b54a35u;
+     }
+    }
+    v.awayReady=seek.probing;
+    bool anySolo=false;for(int i=0;i<4;i++)if(sound[i]&&patch.layer[i][Solo])anySolo=true;
+    float power=0,altPower=0;
+    for(int i=0;i<4;i++){
+     bool audible=sound[i]&&patch.layer[i][Enable]&&(!anySolo||patch.layer[i][Solo]);
+     v.dest[i]=audible&&seek.primed?seek.main.gain(i):0;
+     v.altDest[i]=audible&&seek.probing?seek.probe.gain(i):0;
+     power+=v.dest[i]*v.dest[i];altPower+=v.altDest[i]*v.altDest[i];
+    }
+    if(seek.primed||seek.probing)for(int i=0;i<4;i++){
+     if(power>0)v.dest[i]/=std::sqrt(power);
+     if(altPower>0)v.altDest[i]/=std::sqrt(altPower);
+     if(firstWindow)v.hand[i]=fresh?v.dest[i]:weights[i];
+     if(primeAway)v.alt[i]=v.altDest[i];
+    }
     for(int i=0;i<4;i++){
      auto p=patch.layer[i];
-     if(sound[i]&&(p[Enable]||weights[i]>.0001f))v.layer[i].control(*sound[i],sound[int(p[Donor])],p,g,macros,e,v.note+g[Cents]*.01f,v.vel,sr,bpm,32/sr,explore[i],chord);
+     if(sound[i]&&(p[Enable]||weights[i]>.0001f)){v.layer[i].control(*sound[i],sound[int(p[Donor])],p,g,macros,e,v.note+g[Cents]*.01f,v.vel,sr,bpm,32/sr,explore[i],chord,seek.primed?&seek.main:nullptr);
+      if(seek.probing)v.away[i].control(*sound[i],sound[int(p[Donor])],p,g,macros,e,v.note+g[Cents]*.01f,v.vel,sr,bpm,32/sr,-1,chord,&seek.probe);
+     }
     }
    }
-   Stereo sum{};bool alive=false;
+   Stereo sum{},excursion{};bool alive=false;auto& seek=v.seeker;
    for(int i=0;i<4;i++){
     auto& l=v.layer[i];auto p=l.p;
     if(!sound[i]||(!patch.layer[i][Enable]&&weights[i]<.0001f)||v.key<p[Lo]||v.key>p[Hi]||(!v.up&&p[ReleaseOnly]))continue;
     if(v.up&&l.env<=0)continue;
     alive=true;
-    sum+=l.render(*sound[i],sr,v.up,(sound[int(p[Donor])]&&patch.layer[int(p[Donor])][Enable]?v.layer[int(p[Donor])].last:0))*weights[i];
+    if(seek.primed)v.hand[i]+=std::min(1.f,350.f/sr)*(v.dest[i]-v.hand[i]);
+    if(seek.probing){
+     v.alt[i]+=std::min(1.f,350.f/sr)*(v.altDest[i]-v.alt[i]);
+     excursion+=v.away[i].render(*sound[i],sr,v.up,(sound[int(p[Donor])]&&patch.layer[int(p[Donor])][Enable]?v.away[int(p[Donor])].last:0))*v.alt[i];
+    }
+    sum+=l.render(*sound[i],sr,v.up,(sound[int(p[Donor])]&&patch.layer[int(p[Donor])][Enable]?v.layer[int(p[Donor])].last:0))*(seek.primed?v.hand[i]:weights[i]);
+   }
+   if(seek.probing){
+    seek.depth=clamp(seek.depth+seek.step);
+    float f=drift::smooth(seek.depth);
+    sum=sum*(1-f)+excursion*f;
    }
    if(!alive&&v.up)v.key=-1;
    if(v.fadeStep>0){
