@@ -16,13 +16,14 @@ struct Estimate {
  bool usable()const{return pc>=0&&confidence>=.54f;}
 };
 // Accept whole tokens such as Fmin or Db_major. A lone letter can be a take label.
-inline Estimate fileHint(std::string stem){
+inline Estimate fileHint(std::string stem,int agreed=-1){
  for(auto& ch:stem)if(ch=='_'||ch=='-'||ch=='.'||ch=='('||ch==')')ch=' ';
  std::vector<std::string> words;
  for(size_t a=0;a<stem.size();){
   if(stem[a]==' '){++a;continue;}
   auto b=stem.find(' ',a);words.push_back(stem.substr(a,b-a));a=b==std::string::npos?stem.size():b;
  }
+ Estimate weak;
  for(size_t i=0;i<words.size();i++){
   auto w=words[i];if(w.empty())continue;
   int pc=-1;
@@ -30,6 +31,7 @@ inline Estimate fileHint(std::string stem){
   if(pc<0)continue;
   size_t j=1;
   if(w.size()>1&&(w[1]=='#'||w[1]=='b')){pc=(pc+(w[1]=='#'?1:11))%12;j++;}
+  if(j==w.size()&&pc==agreed)weak={pc,0,0,.65f};
   std::string tail=w.substr(j);
   if(tail.empty()&&i+1<words.size())tail=words[i+1];
   if(tail=="M")return {pc,2,0,1};
@@ -37,7 +39,7 @@ inline Estimate fileHint(std::string stem){
   if(tail=="m"||tail=="min"||tail=="minor")return {pc,1,0,1};
   if(tail=="maj"||tail=="major")return {pc,2,0,1};
  }
- return {};
+ return weak;
 }
 // Analyse separated windows across the entire file. The FFT is never run in processBlock.
 inline Estimate detect(const std::vector<float>& left,const std::vector<float>& right,double rate){

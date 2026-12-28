@@ -1,59 +1,127 @@
-Drift Granulist Forge 2.2.0 beta | Windows x64 VST3
+DRIFT GRANULIST  /  FORGE
+2.2.0 beta | Windows x64 VST3 instrument
 
-Install the whole Drift Granulist Forge.vst3 folder in
-C:\Program Files\Common Files\VST3 and rescan your host.
-Studio has a separate plug-in ID. Keep the original installed for old songs.
+INSTALL
+Copy the entire Drift Granulist Forge.vst3 directory to
+C:\Program Files\Common Files\VST3 and rescan your plug-ins. Load Forge
+as an instrument on a MIDI track. It has a separate plug-in ID from both
+Granulist and the Studio prototype. Keep those installed for previous projects.
 
-QUICK START
-Drop a WAV, AIFF, MP3, OGG or FLAC on A, or drop up to four files together.
-Play the keyboard. Use Set root if the estimated MIDI pitch is appropriate.
-Use Layer recipes to audition eight starting sounds on the same sample.
-This replaces the current layer's envelope, movement, links, modulation and
-mask. It leaves the sample, key range, level, tuning and other layers alone.
-Projects store absolute paths. Keep the recordings in their original locations.
+BUILD A PAD IN A MINUTE
 
-SOURCE AND ENGINE
-A-D each have a separate audio file, ADSR, tuning, keyboard range and link.
-On release plays a layer when the note ends. Use a short Release for attacks.
-Right-drag over the waveform to explore while holding notes. Left drag sets position.
-Granular, Particle and Transient use the grain controls. Modal excites resonators
-with grains. Wavetable interpolates between cycles. Spectral tracks peak bands,
-Additive uses harmonic weights and Resynthesis pulls partials toward note harmonics.
-Choose a From layer and raise Amount. Ring, AM, Attack and Duck use its audio.
-FM acts on grain speed or oscillator pitch. Spectrum and Harmonics transfer
-analysed weights into Spectral, Additive, Resynthesis or Modal.
-For donor-only use, leave donor On and turn its Level down to zero.
+1. Drop four WAV or MP3 files together. You can also load each recording
+   separately. Each lane has a level, a synth blend, Mute and Solo.
+2. Choose the desired Root in the header. Press Match all. If Forge shows
+   a question mark in a source note menu, select its original note first.
+3. Press Balance to bring the four sources to similar starting levels.
+   Press Hold to audition the chosen root. Turn Hold off to play normally.
+4. Pick a Pad scene. Start with Slow tides. Move the red handle on each
+   waveform to a different part of the recording. Right-drag to explore
+   without changing the saved path. Release to resume the programmed cycle.
+5. Raise Synth for a stronger pitched centre. Lower it for more of the
+   recording. Raise Bloom for a wider tail. Save the project with your source
+   recordings in place. Forge remembers absolute paths and parameter values.
 
-MOTION AND SPECTRUM
-Choose Draw as Travel to hear the path. Position is the offset and Distance
-scales its range. Beat sync changes speed and LFO units to cycles per beat.
-For a rhythmic gate select Euclidean, then route LFO to Level in MODULATE.
-SPECTRUM paints 16 partial or peak-band controls in the four partial-based
-modes. Gain ranges from 0 to 2. Scan rate 1 follows the main path, 0 freezes,
-negative values scan backwards. Pitch shifts individual bands in semitones.
-Reset resets only the selected graph.
+TUNING FOUR RECORDINGS
 
-MODULATE AND PERFORM
-Each column is an independent source, destination and bipolar depth.
-The eight macros initially target Position, Size, Rate, Spray, Reverse,
-Spread, Colour and Level. Change the routes for each layer.
-Store different macro values with Save A through D. Raise Morph to 1.
-Drag the XY pad or press Trace XY and draw one gesture. Release to loop it.
-Set loop time in seconds. Stop loop returns to manual XY. Scenes store macros.
-For MPE-style MIDI use one channel per voice and match Bend st to your controller.
-Channel pressure, poly pressure, CC74 slide, CC1 and sustain are supported.
-For mono legato choose one voice. Start with 4-8 voices for dense sounds.
+The small note menu to the right of each waveform describes
+the recording's original root. This differs from the desired Root in the
+header. The Audio label is the detector's estimate. A trailing question
+mark means uncertain. A Tag is a key read from the filename, such as Fmin,
+Gm, C#minor or Db_major. Explicit key tags take precedence. A bare note
+tag is used only when the detector also identifies that note.
 
-PROCESS
-Inserts switches to the reorderable effects. The top row selects routing order.
-Each effect processes once, at its first assigned slot. The second row adjusts
-the named mixes regardless of order. Imprint uses 128 samples from IR source.
-Pre/Post moves the chain before or after the master effects. Master returns
-to filtering, saturation and space. Raise Freeze on a held sound, lower to clear.
-REC AUDIO records up to two minutes. Stop and Save WAV for stereo 24-bit export.
+Auto on matches new recordings with known roots. Changing Root from the
+header with Auto on also rematches the loaded lanes. Auto off keeps the recording at its own pitch on its own
+anchor key. After changing the target, use Match all to update the loaded
+lanes. Match on a single lane leaves the other lanes untouched. Selecting a
+different original note corrects that lane and repeats the match.
 
-DIRECT SOURCE BLEND
-On Perform, turn on Blend A-D for equal-power mixing. Top left is A, top
-right B, bottom left C and bottom right D. Empty corners fade to silence.
-With two samples use the top edge. Morph is independent of the audio blend.
-Trace XY can loop the source mix and the macro morph together.
+For two F minor and two C minor recordings, choose F and Match all.
+The F recordings stay at 0 st. The C recordings move up 5 st.
+Hold plays MIDI 65. MIDI 67 then moves the entire instrument up two more
+semitones. Forge uses MIDI 60 for C and 71 for B as the target anchor range.
+Octave labels differ among DAWs. Anchor is editable on the Play page.
+
+The st slider moves the complete lane by up to 48 semitones either way.
+The ct slider fine-tunes it by up to 100 cents. Type a number for precision.
+Double-click a slider to reset. Match replaces manual tuning on that lane.
+Where a stable offset can be measured, Forge also compensates cents.
+A transposed minor chord stays minor. A mixed progression, a noisy texture,
+a chord inversion or an incorrect tag may need manual correction. Use Solo
+and your ears. Matching roots does not harmonise every note in a recording.
+
+PLAYING THE WAVEFORMS
+
+Click a filename or the lane background to edit that recording below.
+Green sets the start, red sets the destination. Shift-drag to set the red
+point directly. Drag past the start to reverse the path. Right-drag over
+different lanes to explore their material while holding a note. The moving
+white cursor represents a sounding voice. M mutes a lane, S solos it, and
+x removes its audio from this patch without deleting the file.
+
+At 0 percent Synth you hear the sample engine. At 100 percent you hear the
+oscillator bank. In between, both run at the same time under the same note
+envelope. Wave blend folds a wavetable extracted from the recording into
+the oscillator bank. Use zero Wave blend for the basic oscillator alone.
+Unison spreads the oscillators in cents. Air controls brightness, Drift
+moves the pitch gently and Breath varies brightness. Synth oct shifts the
+oscillator part independently. A recording must be loaded for a lane to play.
+
+SIX PAD SCENES
+
+Slow tides      Long grains move in separate cycles of 13, 17, 21 and 25 s.
+Velvet choir    More oscillator, broad unison and soft overlapping attacks.
+Glass horizon   Wavetable and resynthesised layers with shimmer.
+Tape clouds     Long grains, reverse playback, pitch scatter and tape motion.
+Deep orbit      Darker saw tones, octave layers and a resonant modal voice.
+Still air       Stationary grain centres, slow attacks and a long return.
+
+Pad scenes change sound and motion across the instrument without replacing
+the audio or tuning. Layer recipes change only the selected lane. They can
+replace its envelope, modulation routes, spectral edits and motion, so save
+your project before experimenting. Independent custom effects can remain
+active across scene changes.
+
+DEEPER EDITING
+
+Pad shapes the oscillator, envelope and sample movement. Bloom and Bloom s
+are shared across all four lanes. The latter sets the nominal reverb decay.
+Grains changes grain length, density, spread and source links. Granular,
+Particle and Transient use short overlapping excerpts. Modal uses excerpts
+to excite resonators. Wavetable interpolates cycles. Spectral tracks peaks,
+Additive uses harmonic weights and Resynthesis draws the peaks toward
+harmonics. Inactive grain controls are dimmed for other engines.
+
+Choose a donor number under From to use a second lane. Ring, AM, Attack
+and Duck use its audio. FM changes playback rate or oscillator pitch in
+the sample engine. Spectrum and Harmonics transfer measured partial levels.
+Set the donor's Level to zero if you only want to hear its influence.
+
+Motion sets the cycle shape and rate. Speed is in cycles per second with
+Beat sync off, or cycles per beat with it on. Choose Draw under Travel or
+Wave to use the drawn path. Distance controls how far the path travels.
+Spectrum paints gains, scan speeds and pitch offsets in the four partial
+engines. Scan rate 1 follows the main path, 0 holds a band, and negative
+values move it backwards. Reset affects the selected graph.
+
+Modulate has eight routes per lane. Read each column from top to bottom.
+Negative depth reverses the response. Perform contains eight global macros.
+Set macro positions, store four variations with Save 1 through Save 4,
+raise Morph and drag the XY pad. Blend sources additionally crossfades
+the recordings across the corners in row order. Empty corners are silent.
+Trace XY records a drawn path and loops it over the chosen duration.
+
+Process holds master effects. Inserts opens an eight-slot chain. Each effect
+runs at its first assigned slot. Its mix control stays in its labelled
+position. Imprint takes 128 samples from its donor. Raise Freeze during
+playback and lower it to clear. REC AUDIO captures up to two minutes, then
+Stop and Save WAV export a stereo 24-bit file.
+
+Play sets keyboard range, anchor, velocity, key tracking and release triggers.
+It also contains global polyphony, glide and expression. Set one voice for
+mono legato. For channel-per-note control, match Bend st to your controller.
+The engine responds to poly pressure, channel pressure, CC74, CC1 and sustain.
+Start with four to eight voices. Long releases overlap and high polyphony
+with all four lanes can exceed a CPU core. Large files can pause the editor
+while the waveform, tuning and spectral tables are analysed.

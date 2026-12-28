@@ -69,7 +69,7 @@ struct Instrument final: AudioProcessor {
    auto clean=[](float f){return std::isfinite(f)?clamp(f,-8,8):0.f;};
    s->l[j]=clean(buffer.getSample(0,j));s->r[j]=clean(buffer.getSample(reader->numChannels>1?1:0,j));
   }
-  s->scan();s->hint=forge::fileHint(file.getFileNameWithoutExtension().toStdString());
+  s->scan();s->hint=forge::fileHint(file.getFileNameWithoutExtension().toStdString(),s->analysis.pc);
   install(i,s,file.getFullPathName());
   if(!recall){
    int base=i*Count,pc=s->suggested();
@@ -146,7 +146,7 @@ struct Instrument final: AudioProcessor {
  bool producesMidi()const override{return false;}
  bool isMidiEffect()const override{return false;}
  bool supportsMPE()const override{return true;}
- double getTailLengthSeconds()const override{return 20;}
+ double getTailLengthSeconds()const override{return 32;}
  int getNumPrograms()override{return 1;}
  int getCurrentProgram()override{return 0;}
  void setCurrentProgram(int)override{}
@@ -164,7 +164,7 @@ struct Skin: LookAndFeel_V4 {
   setColour(PopupMenu::backgroundColourId,panel);setColour(PopupMenu::textColourId,white);
   setColour(Slider::textBoxOutlineColourId,Colours::transparentBlack);
  }
- void drawButtonBackground(Graphics& g,TextButton& b,const Colour& colour,bool over,bool down)override{
+ void drawButtonBackground(Graphics& g,Button& b,const Colour& colour,bool over,bool down)override{
   auto rect=b.getLocalBounds().toFloat().reduced(.5f);
   g.setColour(colour.brighter(down?.17f:over?.09f:0.f));g.fillRoundedRectangle(rect,4);
   g.setColour(line.withAlpha(.55f));g.drawRoundedRectangle(rect,4,1);
@@ -238,7 +238,7 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
  Slider duration;
  std::unique_ptr<State::SliderAttachment> timeBinding;
  Strip rows[4];
- TextButton tabs[8],store[4],reset,matchAll,autoLoad,hold;
+ TextButton tabs[8],store[4],reset,matchAll,autoLoad,hold,balanceButton;
  ComboBox key,styles;
  std::unique_ptr<State::ComboBoxAttachment> targetAttachment;
  int top=0,rh=0,laneHeight=0;
@@ -311,11 +311,18 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   duration.setSliderStyle(Slider::LinearHorizontal);duration.setTextBoxStyle(Slider::TextBoxRight,false,66,22);duration.setTextValueSuffix(" s");
   timeBinding=std::make_unique<State::SliderAttachment>(proc.state,pid(4*Count+MotionTime),duration);addChildComponent(duration);
   duration.textFromValueFunction=[](double seconds){return String(seconds,2)+" s";};duration.updateText();
+  button(balanceButton,"Balance",[this]{balance();});
   button(matchAll,"Match all",[this]{align();});
   button(hold,"Hold",[this]{proc.hold=!proc.hold.load();});
   button(autoLoad,"Auto",[this]{proc.set(4*Count+AutoTune,1-value(4*Count+AutoTune));});
   for(int j=0;j<12;j++)key.addItem(String(forge::names[j]),j+1);
   targetAttachment=std::make_unique<State::ComboBoxAttachment>(proc.state,pid(4*Count+TargetKey),key);
+  key.onChange=[this]{
+   int index=key.getSelectedId()-1;
+   if(index<0)return;
+   if(index!=int(value(4*Count+TargetKey)))proc.set(4*Count+TargetKey,float(index));
+   if(value(4*Count+AutoTune)>.5f)align();
+  };
   addAndMakeVisible(key);
   styles.addItemList({"Slow tides","Velvet choir","Glass horizon","Tape clouds","Deep orbit","Still air"},1);
   styles.setTextWhenNothingSelected("Pad scenes");styles.onChange=[this]{int n=styles.getSelectedId();if(n)scene(n);styles.setSelectedId(0,dontSendNotification);};addAndMakeVisible(styles);
@@ -387,6 +394,15 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   loop.setButtonText(value(4*Count+MotionRun)?"Stop loop":"Loop");repaint();
  }
  float value(int i)const{return proc.raw[i]->load();}
+ void balance(){
+  int loaded=0;
+  for(int i=0;i<4;i++)if(auto s=source(i)){
+   // Guard against bringing silence or low-level noise up to full scale.
+   float gain=clamp(.102f/std::max(.018f,s->oscillatorLevel),.12f,1.18f);
+   proc.set(i*Count+Level,gain);loaded++;
+  }
+  tell(loaded?"Matched typical levels. Use the Level sliders to finish the blend.":"Load at least one recording first.");
+ }
  void scene(int n){
   // Pad presets leave the source, tuning, range, level and solo choices untouched.
   for(int i=0;i<4;i++){
@@ -412,6 +428,7 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
    }
   }
   auto master=[&](int k,float v){proc.set(4*Count+k,v);};
+  master(Bloom,n==6?.48f:n==3?.39f:n==5?.32f:.26f);master(BloomTime,n==6?11.f:n==3?7.f:4.6f);
   master(Chorus,n==2?.35f:.16f);master(Room,n==6?.4f:.22f);master(Shimmer,n==3?.31f:.09f);
   master(Delay,n==5?.28f:.08f);master(Width,1.12f);
   master(Diffusion,n==6?.43f:.19f);master(Wow,n==4?.19f:0);
@@ -438,6 +455,7 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   bool grains=mode==0||mode>=5,partials=mode==1||mode==3||mode==4||mode==5;
   for(int i=0;i<24;i++){
    bool relevant=true;
+   if(page==0&&(i==19||i==20))relevant=grains;
    if(page==1&&i>0&&i<8)relevant=grains&&!(mode==7&&i==7);
    if((page==1||page==3)&&i>=8&&i<=15){
     if(i==12||i==13)relevant=partials;
@@ -459,12 +477,13 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   reset.setVisible(page==2||page==3);reset.setButtonText(page==2?"Reset path":"Reset mask");
   int g=4*Count,b=slot*Count;
   int groups[][3]={{b+Hybrid,b+Atk,b},{b+Pos,b+Link,b+Travel},{b+Travel,b+Lfo,-1},{b,b+Link,-1},{b+Routes,b+Routes+8,b+Routes+16},{g+Filter,g+Chorus,g},{g+Knobs,g+X,-1},{b,b+Atk,g}};
-  int padEnd[]={Engine,Pos,Depth,Speed,Size,Rate,Spread,Timbre};
+  int padEnd[]={Engine,Depth,Speed,Size,Rate,Spread,0,0};
   int amp[]={Atk,Dec,Sus,Rel,Velocity,Pan,Travel,Spray};
   int sourceRow[]={Engine,Root,Tune,Fine,Lo,Hi,KeyTrack,ReleaseOnly};
   for(int i=0;i<24;i++){
    int j=groups[page][i/8]+i%8;
    if(page==0&&i>=8)j=b+(i<16?amp[i-8]:padEnd[i-16]);
+   if(page==0&&i>=22)j=g+(i==22?Bloom:BloomTime);
    if((page==7||page==3)&&i<8)j=b+sourceRow[i];
    if(page==4)j=b+Routes+3*(i%8)+i/8;
    if(page==5&&inserts)j=g+Insert+i;
@@ -496,6 +515,7 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   capture.setBounds(hx+519,13,88,29);exportTake.setBounds(hx+612,13,79,29);
   for(int i=0;i<8;i++)tabs[i].setBounds(16+(w-32)*i/8,top,(w-32)/8-3,29);
   int y=top+35;
+  balanceButton.setVisible(page==0);balanceButton.setBounds(w-254,y,85,25);
   starter.setBounds(w-161,y,143,25);
   starter.setVisible(page!=6&&page!=5);
   for(int i=0;i<4;i++)store[i].setBounds(w-322+76*i,y,72,24);
@@ -647,7 +667,7 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
    String title="Source "+String(slot+1);
    {const ScopedLock guard(proc.getCallbackLock());if(proc.paths[slot].isNotEmpty())title=File(proc.paths[slot]).getFileNameWithoutExtension();}
    label(page==5?"MASTER":title,20,top+36,163,13,c);
-   label(status.isEmpty()?hints[page]:status,190,top+36,w-(page==3?614:page==2?490:380),13,mute);
+   label(status.isEmpty()?hints[page]:status,190,top+36,w-(page==3?614:page==2?490:page==0?464:380),13,mute);
   }
   for(int j=int(graph());j<3;j++){g.setColour(panel);g.fillRoundedRectangle(17.f,float(top+67+j*rh),float(w-34),float(rh-4),6);}
   if(!graph())return;

@@ -93,7 +93,7 @@ enum Master {
  Chorus,Delay,Shimmer,Freeze,Room,Decay,Width,Order,
  X,Y,Morph,Variation,Seed,Lock,Octave,Legato,
  Knobs,Scenes=Knobs+8,MotionTime=Scenes+32,MotionRun,PathX,PathY=PathX+64,Insert=PathY+64,Wow=Insert+8,ShiftWet,Formant,Imprint,Phaser,Diffusion,SplitDrive,Rotate,
- Wobble,PitchShift,Vowel,IRPos,IRSource,Sweep,DiffuseTail,Post,BlendXY,TargetKey,AutoTune,Total
+ Wobble,PitchShift,Vowel,IRPos,IRSource,Sweep,DiffuseTail,Post,BlendXY,TargetKey,AutoTune,Bloom,BloomTime,Total
 };
 struct Patch {float layer[4][Count]{},main[Total]{};};
 struct Expression {float bend=0,pressure=0,slide=.5f,wheel=0;};
@@ -141,7 +141,7 @@ struct PadOscillator {
    float body=sine(t);
    if(j!=3){
     switch(int(p[OscType])){
-     case 0:body=.64f*body+.24f*sine(2*t)+.12f*sine(3*t);break;
+     case 0:body=.64f*body+.24f*sine(2*t)*clamp((.245f-dt)*40)+.12f*sine(3*t)*clamp((.165f-dt)*40);break;
      case 1:body=2*t-1-blep(t,dt);break;
      case 2:body=.73f*((t<.5f?1.f:-1.f)+blep(t,dt)-blep(frac(t+.5f),dt));break;
      case 3:body=1-4*std::abs(.5f-t);break;
@@ -224,7 +224,7 @@ struct Layer {
   float shift=(note-p[Root])*p[KeyTrack]+p[Tune]+p[Fine]*.01f+e.bend*global[Bend]+global[Octave]*12;
   pitch=ratio(shift);
   int pc=int(p[Original])-1;
-  float source=pc<0?p[Root]:p[Root]+float(forge::closest(int(p[Root])%12,pc))+.01f*p[SourceError];
+  float source=pc<0?p[Root]:p[Root]-float(forge::closest(pc,int(p[Root])%12))+.01f*p[SourceError];
   hzNote=hz(source+shift);
   pad.setup(p,hzNote,sr,oscillatorRng);
   gain=clamp(p[Level],0,2)*mix(1,vel,p[Velocity])*(1+global[Pressure]*e.pressure);
@@ -339,14 +339,16 @@ struct Voice {
  Stereo last{};
 };
 #include "ColourRack.h"
+#include "Bloom.h"
 struct Rack {
+ BloomTank tank;
  ColourRack inserts;
  drift::SpaceRack space;
  std::vector<Stereo> line;
  int ix=0,skip=0;
  float phase=0,cut=0,volume=-1;
  Stereo lo{},bp{},held{},prev{},hp{};
- void prepare(float sr){volume=-1;inserts.prepare(sr);space.prepare(sr);line.assign(int(sr*2),{});ix=0;lo=bp=held=prev=hp={};}
+ void prepare(float sr){volume=-1;tank.prepare(sr);inserts.prepare(sr);space.prepare(sr);line.assign(int(sr*2),{});ix=0;lo=bp=held=prev=hp={};}
  Stereo process(Stereo v,const float* g,float sr){
   if(!g[Post])v=inserts.process(v,g,sr);
   auto dirt=[&](float x){
@@ -375,6 +377,7 @@ struct Rack {
   ix=(ix+1)%n;
   v+=echo+Stereo{a.l,b.r}*(g[Chorus]*.75f);
   v=space.process(v,g[Freeze],g[Shimmer],g[Delay]);
+  v=tank.tick(v,g[Bloom]);
   if(g[Post])v=inserts.process(v,g,sr);
   float mid=(v.l+v.r)*.5f,side=(v.l-v.r)*.5f*g[Width];
   Stereo next{mid+side,mid-side};
@@ -443,6 +446,7 @@ struct Synth {
     if(i>=cap&&voice[i].key>=0){tail+=voice[i].last;voice[i].key=-1;}
     if(voice[i].key>=0&&!voice[i].up)chord++;
    }
+   rack.tank.update(g[BloomTime],sr);
    rack.inserts.setup(g,sr,sound[int(g[IRSource])]);
    rack.cut=std::tan(3.14159f*std::min(.45f,g[Cutoff]/sr));
    actualX=g[X];actualY=g[Y];

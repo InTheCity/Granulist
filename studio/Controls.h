@@ -21,7 +21,7 @@ inline std::array<Spec,all> specs(){
  for(int i=0;i<4;i++){
   Spec base[]={
    {"Engine","Granular|Spectral|Wavetable|Additive|Resynthesis|Modal|Particle|Transient"},
-   {"Level",.75f,0,1.5f},{"Pan",0,-1,1},{"Root",60,0,127,1},{"Tune",0,-48,48,1},{"Low key",0,0,127,1},{"High key",127,0,127,1},{"Layer",toggle,1},
+   {"Level",.75f,0,1.5f},{"Pan",0,-1,1},{"Anchor",60,0,127,1},{"Tune",0,-48,48,1},{"Low key",0,0,127,1},{"High key",127,0,127,1},{"Layer",toggle,1},
    {"Attack s",.012f,.001f,8},{"Decay s",.4f,.001f,8},{"Sustain",.85f},{"Release s",.65f,.003f,15},{"Velocity",.7f},{"Tracking",1,0,2},{"Fine ct",0,-100,100},{"On release",toggle},
    {"Position",.18f},{"Size ms",145,4,1000},{"Rate Hz",21,.25f,160},{"Spray",.04f},{"Reverse",0.f},{"Spread",.35f},{"Pitch rnd",.04f,0,24},{"Window",.16f},
    {"Travel","Stay|Forward|Reverse|Bounce|Draw|Walk|Random|Once|Spring"},{"Speed",.16f,.001f,16},{"Distance",.65f,-1,1},{"Seek","Free|Tonal|Noise|Bright|Dark|Attacks|Loud"},{"Trim in",0.f,0,.999f},{"Trim out",1,.001f,1},{"Inertia",.04f},{"Offset",0.f},
@@ -45,7 +45,7 @@ inline std::array<Spec,all> specs(){
   p[Pan].value=std::array<float,4>{-.17f,.17f,-.32f,.32f}[i];
   p[Atk].value=.66f+.29f*i;p[Dec].value=1.5f;p[Sus].value=.86f;
   p[Rel].value=3.8f+.32f*i;p[Travel].value=3;
-  p[Speed].value=1.f/(13.f+4.f*i);p[Offset].value=.07f*i;
+  p[Speed].value=1.f/(13.f+4.f*i);p[Offset].value=.0f;
   p[Depth].value=.69f;p[Pos].value=.13f;p[Size].value=315;
   p[Rate].value=13;p[Spread].value=.69f;p[Spray].value=.065f;p[Jitter].value=.075f;
   for(int j=0;j<8;j++){
@@ -85,6 +85,8 @@ inline std::array<Spec,all> specs(){
  p[TargetKey]=Spec("Target root","C|C#|D|D#|E|F|F#|G|G#|A|A#|B");
  p[AutoTune]=Spec("Match new files",toggle,1);
  p[Volume].value=.52f;
+ p[Bloom]=Spec("Bloom",.235f);
+ p[BloomTime]=Spec("Bloom s",4.6f,.35f,14.f);
  p[BlendXY]=Spec("XY sources",toggle);
  return out;
 }

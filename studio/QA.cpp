@@ -16,6 +16,7 @@ int main(){
  for(int i=0;i<4;i++)for(int j=0;j<Count;j++)s.patch.layer[i][j]=d[i*Count+j].value;
  for(int i=0;i<Total;i++)s.patch.main[i]=d[4*Count+i].value;
  s.sound[0]=&sound;
+ s.patch.main[Bloom]=0;
  auto render=[&](int samples){
   double energy=0;
   for(int j=0;j<samples;j++){
