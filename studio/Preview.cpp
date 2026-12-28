@@ -92,10 +92,32 @@ int main(int argc,char** argv){
   if(!output||!juce::PNGImageFormat().writeImageToStream(image,*output)){std::cerr<<"Forge check failed at line "<<__LINE__<<" see return code"<<std::endl;return 6;}
  }
  p->synth.panic();
- ui->mouseDown(target);act(28);
+ // A click with Return off keeps the original momentary gate.
+ p->set(b+HomeOn,0);ui->mouseDown(target);act(28);
  if(!p->active.load()){std::cerr<<"Mouse gate failed";return 23;}
  ui->mouseUp(target);act(96);
  if(p->active.load()){std::cerr<<"Mouse release failed";return 24;}
+ // Return is timed even when Click plays is our only source of notes.
+ p->set(b+HomeOn,1);p->set(b+HomeHold,.125f);p->set(b+HomeTravel,.5f);
+ p->set(b+SeekGlide,1.5f);p->set(b+SeekMix,2);p->set(b+SeekMotion,0);
+ ui->updateStrips();
+ ui->mouseDown(target);ui->mouseUp(target);act(16);
+ if(!p->previewing.load()||std::abs(p->seekX.load()-val(HomeX))>.001f)return 40;
+ act(54);
+ if(std::abs(p->trip.load()-.5f)>.02f)return 41;
+ act(48);
+ if(std::abs(p->seekX.load()-val(FindX))>.001f||p->trip.load()!=1)return 42;
+ act(158);
+ if(p->active.load()||p->previewing.load())return 43;
+ p->hold=true;act(140);
+ auto stamp=p->synth.stamp;
+ ui->replay.onClick();act(12);
+ if(p->synth.stamp!=stamp||std::abs(p->seekX.load()-val(HomeX))>.001f)return 44;
+ act(120);if(p->trip.load()!=1)return 45;
+ p->hold=false;act(1);p->synth.panic();
+ ui->replay.onClick();act(20);if(!p->previewing.load())return 46;
+ ui->replay.onClick();act(60);if(p->previewing.load()||p->active.load())return 47;
+ std::cout<<"Passed mouse travel, timed arrival, Hold replay and Stop"<<std::endl;
  std::cout<<"Passed target, start, right-drag, return and pointer gate checks"<<std::endl;
  // Verify the grips in editor coordinates, including a five-pixel window.
  p->set(b+ClickKeys,1);
@@ -136,5 +158,69 @@ int main(int argc,char** argv){
   }
  }
  std::cout<<"Passed grip hit zones, anchored resize, move, wheel and Return checks at three editor sizes"<<std::endl;
+ // Compare the actual slider mouse path through APVTS and processBlock
+ // against a simultaneous unedited instance. Use a pure oscillator recipe
+ // to guard against Mosaic silently disappearing on non-granular voices.
+ for(int id:{Mosaic,Spectra}){
+  auto dry=std::make_unique<studio::Instrument>(),wet=std::make_unique<studio::Instrument>();
+  for(auto* test:{dry.get(),wet.get()}){
+   test->setRateAndBufferSizeDetails(48000,256);test->prepareToPlay(48000,256);
+   test->selectSound(0);
+   for(int lane=0;lane<2;lane++){
+    test->install(lane,p->samples[lane],"");
+    test->set(lane*studio::Count+Engine,2);
+    test->set(lane*studio::Count+Hybrid,1);
+   }
+   test->set(b+Finder,1);test->set(b+FindY,0);
+  }
+  auto editor=std::make_unique<studio::Editor>(*wet);
+  auto& slider=id==Mosaic?editor->tiles:editor->glass;
+  auto slide=[&](juce::Slider& control,float f){
+   auto stampNow=juce::Time::getCurrentTime();
+   juce::Point<float> start(10,control.getHeight()*.5f);
+   auto event=[&](float x,bool down,bool moved){
+    return juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(),{x,start.y},juce::ModifierKeys(down?left:0),1.f,0.f,0.f,0.f,0.f,&control,&control,stampNow,start,stampNow,1,moved);
+   };
+   float end=(control.getWidth()-52)*f;
+   control.mouseDown(event(10,true,false));control.mouseDrag(event(end,true,true));control.mouseUp(event(end,false,true));
+  };
+  for(int w:{1100,1240,1920}){
+   editor->setSize(w,w==1100?814:942);
+   wet->set(b+HomeOn,1);editor->updateStrips();
+   if(!editor->travelTime.isVisible()||editor->waitTime.getRight()>=editor->travelTime.getX()||
+      editor->travelTime.getRight()>=editor->units.getX()||editor->glass.getRight()>=editor->glassStyle.getX())return 48;
+   slide(editor->travelTime,.72f);if(wet->raw[b+HomeTravel]->load()<=1)return 49;
+  }
+  wet->set(b+HomeOn,0);
+  juce::AudioBuffer<float> ref(2,256),result(2,256);
+  double xx=0,yy=0,xy=0;
+  for(int block=0;block<430;block++){
+   juce::MidiBuffer m1,m2;
+   if(!block){auto msg=juce::MidiMessage::noteOn(1,65,.82f);m1.addEvent(msg,0);m2.addEvent(msg,0);}
+   if(block==140){
+    slide(slider,.83f);
+    std::cout<<"Mouse parameter "<<id<<" = "<<wet->raw[b+id]->load()<<std::endl;
+    if(wet->raw[b+id]->load()<.65f)return 50;
+   }
+   dry->processBlock(ref,m1);wet->processBlock(result,m2);
+   for(int j=0;j<256;j++){
+    double x=ref.getSample(0,j),y=result.getSample(0,j);
+    if(block<140&&std::abs(x-y)>1.e-6)return 51;
+    if(block>=210){xx+=x*x;yy+=y*y;xy+=x*y;}
+   }
+  }
+  std::cout<<"Held-note dry vs slider correlation "<<xy/std::sqrt(xx*yy)<<std::endl;
+  if(!(xx>1.e-7&&yy>1.e-7&&std::abs(xy)<.97*std::sqrt(xx*yy)))return 52;
+  auto xml=juce::AudioProcessor::getXmlFromBinary(recall.getData(),int(recall.getSize()));
+  if(!xml)return 53;
+  auto old=juce::ValueTree::fromXml(*xml);
+  for(int k:{TileMode,GlassMode,ReturnUnit,ReturnFire})
+   old.removeChild(old.getChildWithProperty("id",pid(b+k)),nullptr);
+  juce::MemoryBlock oldState;
+  juce::AudioProcessor::copyXmlToBinary(*old.createXml(),oldState);
+  wet->setStateInformation(oldState.getData(),int(oldState.getSize()));
+  if(wet->raw[b+TileMode]->load()!=3||wet->raw[b+GlassMode]->load()!=2)return 54;
+ }
+ std::cout<<"Passed real mouse changes to Mosaic, Spectra and Travel, DSP response and migration"<<std::endl;
  return 0;
 }

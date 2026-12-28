@@ -101,11 +101,11 @@ inline std::array<Spec,all> specs(){
  p[FindWidth]=Spec("Seeker width",.2f,.01f,1.f);p[FindHeight]=Spec("Seeker lanes",1,1,4);
  p[ColourXY]=Spec("XY tone",toggle);
  p[SeekMotion]=Spec("Movement","Manual|One shot|Forward loop|Ping pong|Reverse once|Region jumps|Smooth roam|Full loop|Scatter|Drawn path|Transient seek|Brightness seek|Harmonic seek");
- p[SeekSeconds]=Spec("Cycle",8,.05f,120);p[SeekRange]=Spec("Travel",1.f);
+ p[SeekSeconds]=Spec("Cycle",8,.05f,120);p[SeekRange]=Spec("Motion range",1.f);
  p[SeekGlide]=Spec("Grain glide s",.12f,0,1.5f);p[SeekMix]=Spec("Lane glide s",.09f,0,2);
  p[HomeOn]=Spec("Return",toggle);p[HomeX]=Spec("Start X",.18f);p[HomeY]=Spec("Start lane",0.f);
- p[HomeWidth]=Spec("Start width",.16f,.001f,1);p[HomeHold]=Spec("Start hold s",.35f,0,10);
- p[HomeTravel]=Spec("To target s",.65f,.005f,8);p[HomeEdge]=Spec("Start from","Centre|Left edge");
+ p[HomeWidth]=Spec("Start width",.16f,.001f,1);p[HomeHold]=Spec("Start wait",.35f,0,10);
+ p[HomeTravel]=Spec("To target",.65f,.005f,8);p[HomeEdge]=Spec("Start from","Centre|Left edge");
  p[WidthLaw]=Spec("Width mode","Fixed|Breathe|Random|Envelope|Triangle|Beat pulse|Velocity|Macro 6");
  p[WidthAmount]=Spec("Width depth",.65f);p[WidthSpeed]=Spec("Width Hz",.5f,.01f,10);
  p[ClickKeys]=Spec("Mouse play","Click plays|Keys only");
@@ -116,6 +116,10 @@ inline std::array<Spec,all> specs(){
  p[ProbeY]=Spec("Explore Y",0.f);p[MouseGate]=Spec("Mouse gate",toggle);
  p[Mosaic]=Spec("Mosaic",0.f);p[Spectra]=Spec("Spectra",0.f);
  p[SpectraPair]=Spec("Spectra source","Auto pair|Lane 1|Lane 2|Lane 3|Lane 4|Classic");
+ p[TileMode]=Spec("Mosaic style","Weave|High tiles|Low tiles|2.6 grains");
+ p[GlassMode]=Spec("Spectra style","Morph|Prism|2.6 imprint");
+ p[ReturnUnit]=Spec("Return timing","Seconds|Beats|Slow x8");
+ p[ReturnFire]=Spec("Replay trip",toggle);
  return out;
 }
 }

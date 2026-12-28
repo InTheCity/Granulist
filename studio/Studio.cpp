@@ -74,9 +74,15 @@ struct Instrument final: AudioProcessor {
  std::atomic<bool> hold{false};
  int held=-1;
  bool mouseDownLast=false;int tapRemaining=0;
+ bool audition=false;
+ std::atomic<bool> previewing{false},keyDown{false};
+ std::atomic<int> lastFire{0};
+ std::atomic<float> trip{-1},tileEnergy{0},glassEnergy{0};
+ std::atomic<int> partner{-1};
  std::atomic<bool> tapped{false};
  std::atomic<float> seekX{0},seekY{0},seekW{0},seekH{1},depth{0};
  void stopMouse(int offset){
+  audition=false;previewing=false;tapRemaining=0;
   for(auto& v:synth.voice)if(v.key>=0&&v.mouse&&!v.up){
    if(live){unsigned char m[]={143,static_cast<unsigned char>(v.key),0};live->message(m,3,offset);}
    synth.release(v);
@@ -134,7 +140,7 @@ struct Instrument final: AudioProcessor {
  void set(int index,float v){
   auto param=state.getParameter(pid(index));param->beginChangeGesture();param->setValueNotifyingHost(param->convertTo0to1(v));param->endChangeGesture();
  }
- void prepareToPlay(double rate,int)override{if(live&&live->rate!=uint32_t(rate))stopLive();lastOutput={};join=0;take.finish();held=-1;synth.prepare(float(rate));keyboard.reset();}
+ void prepareToPlay(double rate,int)override{if(live&&live->rate!=uint32_t(rate))stopLive();lastOutput={};join=0;lastFire=int(raw[4*Count+ReturnFire]->load());audition=false;previewing=false;tapRemaining=0;take.finish();held=-1;synth.prepare(float(rate));keyboard.reset();}
  void releaseResources()override{take.finish();synth.panic();held=-1;}
  bool isBusesLayoutSupported(const BusesLayout& b)const override{return b.getMainOutputChannelSet()==AudioChannelSet::stereo();}
  void event(const MidiMessage& m,int offset){
@@ -188,15 +194,33 @@ struct Instrument final: AudioProcessor {
   auto perf=synth.patch.main;
   bool pressed=perf[Finder]&&perf[MouseGate]&&!perf[ClickKeys];
   bool click=tapped.exchange(false);
-  if(hold.load()||!perf[Finder]||perf[ClickKeys])tapRemaining=0;
-  if((!pressed&&tapRemaining<=0)||hold.load())stopMouse(0);
-  if(((pressed&&!mouseDownLast)||(click&&perf[Finder]&&!perf[ClickKeys]))&&!hold.load()){
-   bool playing=false;for(auto& v:synth.voice)if(v.key>=0&&!v.up&&!v.mouse)playing=true;
-   if(!playing){
-    stopMouse(0);
-    int key=anchor();synth.on(key,0,.82f,true);tapRemaining=int(.145f*synth.sr);
-    if(live){unsigned char m[]={159,static_cast<unsigned char>(key),104};live->message(m,3,0);}
+  bool timed=perf[Finder]&&perf[HomeOn];
+  int edge=int(perf[ReturnFire]);
+  int oldEdge=lastFire.exchange(edge);
+  bool run=timed&&oldEdge>=0&&oldEdge!=edge;
+  bool hit=(pressed&&!mouseDownLast)||(click&&perf[Finder]&&!perf[ClickKeys]);
+  if(audition&&(!timed||hold.load()||hit||run)){
+   stopMouse(0);
+   if(run)run=false; // Stop button for an unaccompanied timed audition
+  }
+  if(!audition&&((!pressed&&tapRemaining<=0)||hold.load()||!perf[Finder]||perf[ClickKeys]))stopMouse(0);
+  bool playing=hold.load();
+  for(auto& v:synth.voice)if(v.key>=0&&!v.up&&!v.mouse)playing=true;
+  if(run&&playing)synth.replay();
+  if((hit||run)&&!playing){
+   stopMouse(0);
+   int key=anchor();synth.on(key,0,.82f,true);
+   audition=timed&&(run||!perf[ProbeOn]);previewing=audition;
+   tapRemaining=audition?0:int(.145f*synth.sr);
+   if(live){unsigned char m[]={159,static_cast<unsigned char>(key),104};live->message(m,3,0);}
+  }
+  if(audition){
+   bool done=true;
+   for(auto& v:synth.voice)if(v.key>=0&&v.mouse&&!v.up){
+    auto& route=v.seeker;
+    if(!route.arrived||route.age-route.landedAt<.35||pressed)done=false;
    }
+   if(done)stopMouse(0);
   }
   mouseDownLast=pressed;
   int desired=hold.load()?(synth.adaptive()&&held>=0?held:anchor()):-1;
@@ -225,13 +249,26 @@ struct Instrument final: AudioProcessor {
   if(live)live->capture(left,right,buf.getNumSamples());
   take.capture(left,right,size_t(buf.getNumSamples()));motionX=synth.actualX;motionY=synth.actualY;
   midi.clear();peak=std::max(top,peak.load()*.9f);
-  int count=0;uint64_t latest=0;float mixDepth=0;
+  bool heldKey=false;int count=0;uint64_t latest=0;float mixDepth=0,level=0,progress=-1;int donor=-1;
   for(auto& v:synth.voice)if(v.key>=0){
    if(!count)for(int i=0;i<4;i++)cursor[i]=v.layer[i].position;
    count++;mixDepth=std::max(mixDepth,v.seeker.depth);
-   if(v.stamp>latest){latest=v.stamp;auto& a=v.seeker.main;seekX=a.x;seekY=a.y;seekW=a.width;seekH=a.height;}
+   heldKey|=!v.up&&!v.mouse;float strength=0;int selected=-1;
+   for(int i=0;i<4;i++){
+    float other=v.seeker.probing?drift::smooth(v.seeker.depth):0;
+    float lane=(v.seeker.primed?v.hand[i]:synth.weights[i])*(1-other);
+    float probe=v.alt[i]*other;
+    if(lane+probe>strength&&synth.sound[i]){strength=lane+probe;selected=i;}
+    level=std::max(level,(lane*v.layer[i].tiles.energy+probe*v.away[i].tiles.energy)*v.layer[i].env);
+   }
+   if(v.stamp>latest){
+    latest=v.stamp;auto& a=v.seeker.main;seekX=a.x;seekY=a.y;seekW=a.width;seekH=a.height;
+    progress=v.seeker.wasReturn?(v.seeker.atStart?-2.f:v.seeker.progress):-1;
+    donor=selected<0?-1:synth.spectra.partner[selected];
+   }
   }
-  depth=mixDepth;active=count;
+  depth=mixDepth;active=count;keyDown=heldKey;trip=progress;partner=donor;
+  tileEnergy=level;glassEnergy=synth.spectra.activity;
  }
  void getStateInformation(MemoryBlock& data)override{
   auto t=state.copyState();t.setProperty("factoryIndex",selection.load(),nullptr);{const ScopedLock lock(getCallbackLock());for(int i=0;i<4;i++)t.setProperty("file"+String(i),paths[i],nullptr);}
@@ -252,6 +289,17 @@ struct Instrument final: AudioProcessor {
     t.appendChild(param,nullptr);
    }
   }
+  // Existing sessions keep their 2.6 character when either effect was active.
+  auto prior=[&](int k){return float(t.getChildWithProperty("id",pid(4*Count+k)).getProperty("value",0.f));};
+  for(int k:{TileMode,GlassMode,ReturnUnit,ReturnFire}){
+   auto id=pid(4*Count+k);
+   if(!t.getChildWithProperty("id",id).isValid()){
+    ValueTree param("PARAM");param.setProperty("id",id,nullptr);
+    float old=k==TileMode&&prior(Mosaic)>0?3.f:k==GlassMode&&prior(Spectra)>0?2.f:0.f;
+    param.setProperty("value",old,nullptr);t.appendChild(param,nullptr);
+   }
+  }
+  lastFire=int(prior(ReturnFire));
   tapped=false;mouseDownLast=false;
   state.replaceState(t);
   for(int i=0;i<4;i++){
@@ -300,18 +348,6 @@ struct Skin: LookAndFeel_V4 {
   float ang=mix(a,b,t);g.setColour(white);g.drawLine(cx+.45f*r*std::sin(ang),cy-.45f*r*std::cos(ang),cx+.9f*r*std::sin(ang),cy-.9f*r*std::cos(ang),2);
  }
 };
-struct TextureSlider final: Slider {
- void paint(Graphics& g)override{
-  auto r=getLocalBounds().toFloat();
-  const auto c=findColour(Slider::trackColourId);
-  const float t=float(getValue());
-  g.setColour(ink);g.fillRoundedRectangle(r,4);
-  g.setColour(c.withAlpha(.23f));g.fillRoundedRectangle(r.withWidth(t*r.getWidth()),4);
-  g.setColour(isMouseOverOrDragging()?white:c);g.drawRoundedRectangle(r.reduced(.5f),4,1);
-  g.setFont(12.f);g.drawText(getName(),getLocalBounds().reduced(6,0),Justification::centredLeft);
-  g.setColour(white);g.drawText(String(roundToInt(t*100))+"%",getLocalBounds().reduced(6,0),Justification::centredRight);
- }
-};
 struct Field: Component {
  Slider dial;ComboBox box;
  std::unique_ptr<State::SliderAttachment> slider;
@@ -328,6 +364,7 @@ struct Field: Component {
    dial.setColour(Slider::rotarySliderFillColourId,c);
    slider=std::make_unique<State::SliderAttachment>(processor.state,pid(index),dial);
    int precision=d.step?0:d.hi>=100?1:3;
+   dial.valueFromTextFunction=nullptr;
    dial.textFromValueFunction=[precision](double v){
     if(std::abs(v)<.0005)v=0;
     String t(v,precision);
@@ -431,7 +468,12 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
  ComboBox key,styles;
  TextButton finder,colourPad,homeSwitch,seekEdit;
  ComboBox motionMenu,widthMenu,clickMenu,pairMenu;
- TextureSlider tiles,glass;
+ Slider tiles,glass,waitTime,travelTime;
+ ComboBox tileStyle,glassStyle,units;
+ TextButton replay;
+ std::unique_ptr<State::SliderAttachment> waitLink,travelLink;
+ std::unique_ptr<State::ComboBoxAttachment> tileStyleLink,glassStyleLink,unitsLink;
+ int lastUnit=-1;
  std::unique_ptr<State::SliderAttachment> tileLink,glassLink;
  std::unique_ptr<State::ComboBoxAttachment> pairLink;
  std::unique_ptr<State::ComboBoxAttachment> motionLink,widthLink,clickLink;
@@ -611,6 +653,10 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   gripCursor(boxDrag);
   gestureFor(FindX,FindHeight,true);
   if((boxDrag==1&&!grabbed)||boxDrag==6)moveBox(e);
+  // An empty-space placement starts another trip on held notes. Grabbing
+  // or resizing an existing box is always a continuous edit.
+  if(boxDrag==1&&!grabbed&&value(base+HomeOn)>.5f&&(proc.hold.load()||proc.keyDown.load())&&!proc.previewing.load())
+   proc.set(base+ReturnFire,1-value(base+ReturnFire));
   startMouse();
  }
  void moveBox(const MouseEvent& e){
@@ -743,18 +789,43 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   };
   menu(motionMenu,SeekMotion,motionLink);menu(widthMenu,WidthLaw,widthLink);menu(clickMenu,ClickKeys,clickLink);
   menu(pairMenu,SpectraPair,pairLink);
-  auto texture=[&](TextureSlider& slider,int id,Colour col,auto& link){
+  menu(tileStyle,TileMode,tileStyleLink);menu(glassStyle,GlassMode,glassStyleLink);
+  menu(units,ReturnUnit,unitsLink);
+  button(replay,"Replay",[this]{proc.set(base+ReturnFire,1-value(base+ReturnFire));});
+  auto horizontal=[&](Slider& slider,int id,Colour col,auto& link,bool percent){
    slider.setName(String(schema[base+id].name));
-   slider.setSliderStyle(Slider::LinearHorizontal);slider.setTextBoxStyle(Slider::NoTextBox,false,0,0);
-   slider.setColour(Slider::trackColourId,col);addAndMakeVisible(slider);
+   slider.setSliderStyle(Slider::LinearHorizontal);
+   slider.setTextBoxStyle(Slider::TextBoxRight,false,percent?46:52,23);
+   slider.setColour(Slider::trackColourId,col.withAlpha(.8f));
+   slider.setColour(Slider::thumbColourId,col);
+   slider.setColour(Slider::backgroundColourId,line);
+   slider.setColour(Slider::textBoxTextColourId,white);
+   slider.setColour(Slider::textBoxBackgroundColourId,ink);
+   addAndMakeVisible(slider);
    link=std::make_unique<State::SliderAttachment>(proc.state,pid(base+id),slider);
-   slider.setDoubleClickReturnValue(true,0);
+   if(percent){
+    slider.textFromValueFunction=[](double v){return String(roundToInt(100*v))+"%";};
+    slider.valueFromTextFunction=[](const String& t){return t.getDoubleValue()*.01;};
+   }else{
+    slider.textFromValueFunction=[this](double v){
+     int unitsIndex=int(value(base+ReturnUnit));
+     return String(v*(unitsIndex==2?8:1),3).trimCharactersAtEnd("0").trimCharactersAtEnd(".")+(unitsIndex==1?" b":" s");
+    };
+    slider.valueFromTextFunction=[this](const String& t){return t.getDoubleValue()/(value(base+ReturnUnit)==2?8.:1.);};
+   }
+   slider.setDoubleClickReturnValue(true,schema[base+id].value);slider.updateText();
   };
-  texture(tiles,Mosaic,accents[1],tileLink);texture(glass,Spectra,accents[3],glassLink);
-  tiles.setTooltip("Pick attacks and stable pitches inside each grain window. Double-click for off.");
-  glass.setTooltip("Blend spectral memory into your sound. Double-click for off.");
-  pairMenu.setTooltip("Auto follows the next active lane. Choose a fixed lane or Classic for spectral memory alone.");
-  button(homeSwitch,"Return",[this]{proc.set(base+HomeOn,1-value(base+HomeOn));});
+  horizontal(tiles,Mosaic,accents[1],tileLink,true);
+  horizontal(glass,Spectra,accents[3],glassLink,true);
+  horizontal(waitTime,HomeHold,Colour(0xffff928b),waitLink,false);
+  horizontal(travelTime,HomeTravel,accents[1],travelLink,false);
+  tiles.setTooltip("Blend in overlapping fragments from inside each box. Double-click for off.");
+  glass.setTooltip("Turn toward the other sound, or use Prism for an octave above. Double-click for off.");
+  pairMenu.setTooltip("Auto follows the next enabled lane. Choose a fixed partner or Classic for memory alone.");
+  waitTime.setTooltip("Time spent at START before moving. Type a value or drag.");
+  travelTime.setTooltip("Time from START to TARGET. Independent of grain glide and lane glide.");
+  replay.setTooltip("Repeat the journey on held notes or preview it once. Press Stop to end a preview.");
+  button(homeSwitch,"Return",[this]{proc.set(base+HomeOn,1-value(base+HomeOn));updateStrips();repaint();});
   button(seekEdit,"Settings",[this]{page=8;bind();});
   button(finder,"Seeker",[this]{
    bool enable=value(base+Finder)<.5f;
@@ -862,7 +933,15 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   light(finder,enabledSeek,accents[1]);finder.setButtonText(enabledSeek?"Seeker ON":"Seeker OFF");
   light(homeSwitch,value(base+HomeOn)>.5f,Colour(0xffff928b));
   for(auto* b:{&motionMenu,&widthMenu,&clickMenu})b->setVisible(enabledSeek);
-  homeSwitch.setVisible(enabledSeek);seekEdit.setVisible(enabledSeek);
+  bool timed=enabledSeek&&value(base+HomeOn)>.5f;
+  homeSwitch.setVisible(enabledSeek);seekEdit.setVisible(enabledSeek&&!timed);
+  waitTime.setVisible(timed);travelTime.setVisible(timed);units.setVisible(timed);replay.setVisible(timed);
+  if(lastUnit!=int(value(base+ReturnUnit))){
+   lastUnit=int(value(base+ReturnUnit));waitTime.updateText();travelTime.updateText();
+   if(page==8){fields[12].dial.updateText();fields[13].dial.updateText();}
+  }
+  replay.setButtonText(proc.previewing.load()?"Stop":"Replay");
+  light(replay,proc.previewing.load(),Colour(0xffff928b));
   light(colourPad,value(base+ColourXY)>.5f,accents[2]);
   bool adaptive=value(base+PlayFeel)==1||value(base+PlayFeel)==2;
   change.setVisible(adaptive);
@@ -923,6 +1002,11 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
    if(page==5&&inserts)j=g+Insert+i;
    if(page==7&&i>=13)if(i<=15)j=i==13?b+Pan:i==14?g+RecipeGain:b+Spread;
    fields[i].bind(proc,graph()&&i>=16?-1:j,c);
+   if(page==8&&(i==12||i==13)){
+    auto& dial=fields[i].dial;
+    dial.textFromValueFunction=waitTime.textFromValueFunction;
+    dial.valueFromTextFunction=waitTime.valueFromTextFunction;dial.updateText();
+   }
    if(page==6&&i<8&&value(base+ColourXY)>.5f){
     const char* labels[]={"Synth","Sample","Table","Light","Shade","Scatter","Scan","Width"};
     fields[i].name=String(labels[i]);
@@ -934,12 +1018,12 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   int w=getWidth(),h=getHeight();if(!w||!h)return;
   bank.setBounds(17,53,175,28);previousSound.setBounds(201,53,30,28);patchName.setBounds(235,53,221,28);nextSound.setBounds(460,53,30,28);
   change.setBounds(w-323,53,155,28);
-  finder.setBounds(23,93,117,26);homeSwitch.setBounds(148,93,78,26);
-  motionMenu.setBounds(237,93,151,26);widthMenu.setBounds(397,93,131,26);
-  clickMenu.setBounds(537,93,121,26);seekEdit.setBounds(w-113,93,90,26);
-  int tw=std::min(161,(w-904)/2);
-  tiles.setBounds(666,93,tw,26);glass.setBounds(673+tw,93,tw,26);
-  pairMenu.setBounds(680+tw*2,93,96,26);
+  finder.setBounds(23,93,104,26);homeSwitch.setBounds(134,93,70,26);
+  motionMenu.setBounds(211,93,138,26);widthMenu.setBounds(356,93,111,26);
+  clickMenu.setBounds(474,93,108,26);seekEdit.setBounds(w-113,93,90,26);
+  const int span=(w-877)/2;
+  waitTime.setBounds(627,93,span,26);travelTime.setBounds(687+span,93,span,26);
+  units.setBounds(w-181,93,87,26);replay.setBounds(w-87,93,64,26);
   savePatch.setBounds(w-155,53,65,28);openPatch.setBounds(w-86,53,69,28);
   laneHeight=std::clamp((h-468)/5,65,110);
   int info=std::clamp(w/6,187,238),right=std::clamp(w*38/100,411,590);
@@ -956,7 +1040,12 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
    r.tune.setBounds(x+108,high-26,pair-34,24);r.fine.setBounds(x+108,high+2,pair-34,24);
    r.hybrid.setBounds(x+pair+118,high-26,pair-43,24);r.level.setBounds(x+pair+118,high+2,pair-43,24);
   }
-  top=133+4*laneHeight;
+  top=171+4*laneHeight;
+  int deck=top-34,centre=w/2-36;
+  tiles.setBounds(99,deck,centre-244,26);
+  tileStyle.setBounds(centre-135,deck,115,26);
+  glass.setBounds(centre+77,deck,w-centre-378,26);
+  glassStyle.setBounds(w-291,deck,116,26);pairMenu.setBounds(w-168,deck,100,26);
   int hx=w-785;
   key.setBounds(hx+51,13,66,29);matchAll.setBounds(hx+123,13,84,29);autoLoad.setBounds(hx+212,13,68,29);
   hold.setBounds(hx+293,13,66,29);styles.setBounds(hx+371,13,135,29);
@@ -1073,8 +1162,32 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   g.setColour(Colour(0xff202729));g.fillRoundedRectangle(16.f,88.f,float(w-32),36.f,5.f);
   if(seekOn){
    bool home=value(base+HomeOn)>.5f;
-   if(w>=1420)label(value(base+ProbeOn)>.5f?"EXPLORE    /    Release to return":home?"Top: start     Bottom: target     Right: explore":"Left: play & move     Right: explore",781+2*std::min(161,(w-904)/2),94,std::max(0,w-905-2*std::min(161,(w-904)/2)),13,white);
-  }else label("Waveforms   /   Enable Seeker to play regions and explore with the right mouse button",154,94,502,13,mute);
+   if(home){
+    label("Wait",592,94,34,13,Colour(0xffff928b));
+    label("Travel",waitTime.getRight()+9,94,49,13,accents[1]);
+    float f=proc.trip.load();
+    if(f>=0||f==-2){
+     int len=w-612;
+     g.setColour(line);g.fillRect(593,120,len,3);
+     g.setColour(f==-2?Colour(0xffff928b):accents[1]);g.fillRect(593,120,std::max(3,int(len*clamp(f))),3);
+    }
+   }else label(value(base+ProbeOn)>.5f?"EXPLORE    /    Release to return":"Drag target to move     Right-drag to explore",599,94,w-722,13,white);
+  }else label("Waveforms   /   Enable Seeker to play regions and explore with the right mouse button",154,94,w-193,13,mute);
+  {
+   int y=top-34,m=w/2-36;
+   g.setColour(Colour(0xff202729));g.fillRoundedRectangle(16.f,float(y-5),float(w-32),36.f,5);
+   g.setColour(line);g.fillRect(m-6,y+2,1,22);
+   label("MOSAIC",27,y+1,68,13,accents[1]);
+   label("SPECTRA",m+7,y+1,69,13,accents[3]);
+   int donor=proc.partner.load();
+   label(value(base+Spectra)<=0?"Off":donor<0?"Self":"L"+String(donor+1),w-59,y+1,40,12,accents[3]);
+   auto meter=[&](Slider& slider,float power,Colour tint){
+    int x=slider.getX()+8,width=slider.getWidth()-62;
+    g.setColour(line);g.fillRect(x,y+26,width,2);
+    g.setColour(tint);g.fillRect(x,y+26,int(clamp(std::sqrt(power*3))*width),2);
+   };
+   meter(tiles,proc.tileEnergy.load(),accents[1]);meter(glass,proc.glassEnergy.load(),accents[3]);
+  }
   label(hint,502,55,w-(change.isVisible()?898:673),13,mute);
   if(change.isVisible())label("Handoff",w-388,55,64,13,white);
   label("DRIFT   /   GRANULIST",18,16,203,18,white);
@@ -1203,6 +1316,11 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
    hints[page]=String(tips[int(value(base+PlayFeel))]);
   }
   if(seekOn)hints[page]=value(base+HomeOn)>.5f?"Edit START above and TARGET below. New notes travel from start to target.":"Drag TARGET to move. Drag grips or scroll to resize. Shift-drag to draw. Right-drag to explore.";
+  if(seekOn&&value(base+HomeOn)>.5f){
+   float f=proc.trip.load();
+   String phase=f==-2?"Waiting at START":f<0?"Click Replay to hear the trip":f>=1?"At TARGET":"Travelling  "+String(int(f*100))+"%";
+   hints[page]=phase+"     /     START above, TARGET below. Drag grips to resize.";
+  }
   if(seekOn&&(hoverGrip||boxDrag)){
    int id=boxDrag?boxDrag:hoverGrip;
    hints[page]=String(id==1?"Move target":id==4||id==5?"Resize height":"Resize width")+"   /   "+String(value(base+FindWidth)*100,1)+"%   /   "+String(value(base+FindHeight),2)+" lanes   /   Wheel adjusts width";

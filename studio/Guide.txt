@@ -1,5 +1,5 @@
 DRIFT GRANULIST  /  FORGE
-2.6.0 beta | Windows x64 VST3 instrument
+2.7.0 beta | Windows x64 VST3 instrument
 
 INSTALL
 Copy the entire Drift Granulist Forge.vst3 directory to
@@ -9,27 +9,40 @@ Granulist and the Studio prototype. Keep those installed for previous projects.
 
 MOSAIC AND SPECTRA
 
-Drag the coloured amounts above the waves. Double-click either for off.
-Both default to zero. They stay with your performance as you browse
-recipes. Save the DAW session to recall the settings and automate them.
+Use the two large sliders below the waveforms. Type a percentage into
+the value box or drag the track. Double-click the track for zero.
+The thin lines under the tracks show audio activity. Both effects start
+off and stay in place as you browse the 100 recipes. Save your DAW
+session to keep performance settings, including Return and the effects.
 
-Mosaic moves new grain centres between attacks and steady pitches inside
-your box. Try 70% on 001 Amber Linen and sweep a quarter-width box over
-two recordings. Widen the box to give Mosaic more events to find.
-The first grain keeps its normal start. Granular, Modal, Particle and
-Transient use grains. Pure oscillator and wavetable layers stay intact.
-With Seeker off the search follows the playhead and Spray.
+MOSAIC
+Hold a note on Amber Linen with a quarter-width target. Choose Weave and
+turn Mosaic up from zero. It scans four zones in a changing order and
+layers overlapping attacks and pitched fragments from inside your box.
+Spread, Size and Rate shape the fragments. High tiles alternates the
+original pitch with an octave above. Low tiles alternates an octave below.
+All three work on all eight engines, even at 100% Synth. With Seeker off,
+the fragments follow the playhead. With Explore on, each path has its own
+fragments. 2.6 grains keeps the old grain placement behaviour and affects
+only grain engines.
 
-Spectra blends a stereo spectral memory into the sound before Process.
-Try 55%. Classic gives the original memory character with a live maximum
-that keeps updating. Auto pair borrows the tone and partial motion of the
-next enabled loaded lane, wrapping from the last to the first. Drag down
-to exchange roles. Crossing a boundary blends the partners. Right-drag
-to hear another region and let go to return. With Seeker and XY blending
-both off, Auto uses the second available recording. Choose Lane 1 to 4
-to keep a fixed partner as you move. An unavailable partner falls back
-to memory. Mute and solo apply. The spectral layer trails by 2048 samples,
-about 43 ms at 48 kHz. The dry attack remains immediate.
+SPECTRA
+Load two contrasting recordings. Keep the target on the first. Select
+Morph and Auto pair, then move Spectra from zero to 100%. Listen for
+the second recording and the spectral trail. Prism shifts the spectral
+layer one octave up. 2.6 imprint restores the previous spectral processing.
+Classic in the partner menu uses spectral memory without a second source.
+The spectral layer follows by 2048 samples (43 ms at 48 kHz). The direct
+attack remains immediate.
+
+Auto pair follows the next enabled loaded lane, wrapping from last to
+first. Drag down to exchange roles. Crossing a boundary blends partners.
+The L number shows the partner for the strongest selected lane. With
+Seeker and XY blending off, Auto uses the second available recording.
+Lane 1 to 4 holds a fixed partner. Mute and solo apply. Self indicates
+no available partner or Classic. A silent partner supplies no sound.
+Projects saved in 2.6 with a nonzero effect recall its 2.6 mode. Choose
+Weave or Morph to upgrade that effect and save the project under a new name.
 
 BUILD A PAD IN A MINUTE
 
@@ -170,17 +183,29 @@ EXPLORE   Press and hold the right button anywhere across the four rows.
           Adjust Explore width, Enter s and Back s on the Seeker page.
 RETURN    Enable Return and use the upper half of a waveform to place the
           pink start. Use the lower half for the orange destination.
-          Every new MIDI note begins at START, waits for Start hold, then
-          moves to TARGET over To target. Centre and Left edge choose the
-          initial position. START has priority over right-click Explore
-          at the beginning of a new key. Mouse-only previews go directly
-          to the material under the pointer. Play a new note to hear START.
+          Set Wait to zero, Travel to 3 seconds, then press Replay.
+          Wait controls how long to stay on START. Travel controls the
+          move to TARGET. Type either value. Seconds uses real time.
+          Beats follows your session tempo in quarter notes. Slow x8
+          extends Travel to 64 seconds and Wait to 80 seconds. The
+          displayed and typed values in Slow x8 are actual seconds.
+          Grain glide and Lane glide resume after arrival. Existing
+          grains, synth envelopes, spectral trails and reverb can ring on.
+
+          MIDI notes, Hold and Click plays start the timed journey.
+          A mouse tap with Return on previews the trip through arrival
+          and releases after another 350 ms. Stop ends that preview.
+          Replay restarts the path of held notes without adding voices.
+          Clicking a new target on held notes also restarts the path.
+          Grabbing the existing target keeps continuous manual control.
+          Right-click Explore auditions the pointer location directly.
+          Turn Return off for immediate momentary mouse previews.
 
 Use Settings or the Seeker tab for all controls. Movement includes one-shot,
 loop, ping pong, reverse, jumps, roam, full loop and scatter. Drawn path
 uses the Motion curve of the destination lane. Transient, brightness and
 harmonic modes look for features near the target. Brightness specifies the
-desired brightness. Travel limits the search or motion range. Cycle runs
+desired brightness. Motion range limits the search or movement. Cycle runs
 in seconds or beats at the current tempo. Grain glide smooths horizontal
 movement. Lane glide smooths changes between sources.
 

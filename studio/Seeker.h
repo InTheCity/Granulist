@@ -19,7 +19,31 @@ struct Seeker {
  SeekWindow main,probe;
  float depth=0,step=0;
  bool primed=false,probing=false,atStart=false;
- double age=0;
+ double age=0,lastAge=0,waited=0,journey=0,landedAt=0;
+ bool restart=false,travelling=false,arrived=false,wasReturn=false,instant=false;
+ float progress=0;
+ // Integrate time along each note, including host tempo changes and short MIDI blocks.
+ // A finished trip cannot rewind when the player edits the duration.
+ void advance(const float* g,bool returning,float bpm,bool fresh){
+  double delta=std::max(0.,age-lastAge);lastAge=age;
+  bool begin=returning&&(restart||!wasReturn||fresh);
+  restart=false;wasReturn=returning;
+  if(begin||!returning){
+   waited=journey=progress=0;arrived=false;landedAt=age;delta=0;
+   atStart=returning;travelling=returning;
+  }
+  if(!returning||arrived){travelling=false;return;}
+  double units=delta*(g[ReturnUnit]==1?bpm/60.:g[ReturnUnit]==2?.125:1.);
+  if(atStart){
+   double left=std::max(0.,double(g[HomeHold])-waited);
+   waited+=std::min(left,units);
+   atStart=units+1.e-7<left;
+   units=std::max(0.,units-left);
+  }
+  if(!atStart)journey+=units/std::max(.005,double(g[HomeTravel]));
+  if(journey>=1.-1.e-7){journey=1;arrived=true;landedAt=age;}
+  progress=float(journey);
+ }
  int randomTick=-1;
  float random=.5f;
  drift::RNG rng;
@@ -41,11 +65,13 @@ struct Seeker {
  void update(const float* g,const float* path,const Sample* s,float vel,float dt,float sr,float bpm,bool newVoice,bool mouse){
   bool enabled=g[Finder]>.5f;
   int mode=int(g[SeekMotion]);
-  float hold=enabled&&g[HomeOn]&&!mouse?g[HomeHold]:0;
-  float t=std::max(0.f,float(age)-hold),period=std::max(.05f,g[SeekSeconds]);
+  bool returning=enabled&&g[HomeOn]&&!(mouse&&instant);
+  advance(g,returning,bpm,newVoice);
+  float t=returning?float(arrived?age-landedAt:0.):float(age);
+  float period=std::max(.05f,g[SeekSeconds]);
   float seconds=g[SeekSync]?t*bpm/60.f:t;
   float phase=seconds/period;
-  bool returning=enabled&&g[HomeOn]&&!mouse;
+
   if(enabled){
    SeekWindow next{g[FindX],g[FindY],g[FindWidth],g[FindHeight]};
    if(mode>=1&&mode<=7)next.x=mix(next.x,drift::sourceMotionPosition(next.x,mode+1,seconds,period),g[SeekRange]);
@@ -59,15 +85,19 @@ struct Seeker {
    int block=int(t*r.rate);
    if(randomTick!=block){randomTick=block;random=rng.unit();}
    next.width=drift::regionWidth(r,t,t*bpm/60,4,vel,g[Knobs+5],random,false);
-   atStart=returning&&age<hold;
-   if(returning){
-    float f=drift::smooth(clamp(t/std::max(.005f,g[HomeTravel])));
-    next.x=mix(g[HomeX],next.x,f);next.width=mix(g[HomeWidth],next.width,f);
-    next.y=mix(g[HomeY],next.y,f);next.height=mix(1,next.height,f);
-    next.edge=g[HomeEdge]&&(atStart||newVoice);
+   if(travelling){
+    // Let motion and width modulation start only after reaching the drawn box.
+    next={g[FindX],g[FindY],g[FindWidth],g[FindHeight]};next.bound();
+    SeekWindow home{g[HomeX],g[HomeY],g[HomeWidth],1};home.bound();
+    float f=drift::smooth(progress);
+    if(!arrived){
+     next.x=mix(home.x,next.x,f);next.width=mix(home.width,next.width,f);
+     next.y=mix(home.y,next.y,f);next.height=mix(1,next.height,f);
+     next.edge=g[HomeEdge]&&(atStart||progress==0);
+    }
    }
    next.bound();
-   if(!primed||atStart)main=next;
+   if(!primed||travelling)main=next;
    else{
     main.x=follow(main.x,next.x,dt,g[SeekGlide]);main.width=follow(main.width,next.width,dt,g[SeekGlide]);
     main.y=follow(main.y,next.y,dt,g[SeekMix]);main.height=follow(main.height,next.height,dt,g[SeekMix]);
@@ -76,7 +106,7 @@ struct Seeker {
   }
   primed=enabled;
   bool down=g[ProbeOn]>.5f;
-  bool priority=returning&&age<std::max(.07f,hold);
+  bool priority=returning&&(atStart||age<.07);
   if(down){
    SeekWindow goal{g[ProbeX],g[ProbeY],g[ProbeWidth],1};goal.bound();
    if(!probing)probe=goal;
@@ -86,7 +116,7 @@ struct Seeker {
     probe.width=goal.width;probe.bound();
    }
   }
-  if(newVoice&&mouse&&down)depth=1;
+  if(newVoice&&mouse&&down&&instant)depth=1;
   probing=down||depth>0;
   step=(down&&!priority?1.f/std::max(.005f,g[ProbeEnter]):-1.f/std::max(.005f,g[ProbeExit]))/sr;
  }

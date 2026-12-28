@@ -98,7 +98,7 @@ enum Master {
  PlayFeel,ChangeTime,Finder,FindX,FindY,FindWidth,FindHeight,ColourXY,
  SeekMotion,SeekSeconds,SeekRange,SeekGlide,HomeOn,HomeX,HomeY,HomeWidth,HomeHold,HomeTravel,HomeEdge,SeekMix,
  WidthLaw,WidthAmount,WidthSpeed,ClickKeys,ProbeWidth,ProbeEnter,ProbeExit,SeekBright,
- SeekSync,ProbeOn,ProbeX,ProbeY,MouseGate,Mosaic,Spectra,SpectraPair,Total
+ SeekSync,ProbeOn,ProbeX,ProbeY,MouseGate,Mosaic,Spectra,SpectraPair,TileMode,GlassMode,ReturnUnit,ReturnFire,Total
 };
 #include "Seeker.h"
 struct Patch {float layer[4][Count]{},main[Total]{};};
@@ -170,7 +170,9 @@ struct PadOscillator {
  }
  bool primed=false;
 };
+#include "Textures.h"
 struct Layer {
+ MosaicCloud tiles;
  PadOscillator pad;
  drift::RNG oscillatorRng;
  Grain grains[24];
@@ -205,7 +207,7 @@ struct Layer {
  drift::RNG rng;
  void control(const Sound& s,const Sound* donor,const float* config,const float* global,const float* macros,
               Expression e,float note,float vel,float sr,float bpm,float dt,float explore,int chord,const SeekWindow* region=nullptr){
-  std::copy_n(config,Count,p);mosaic=global[Mosaic];
+  std::copy_n(config,Count,p);mosaic=global[Mosaic];tiles.style=int(global[TileMode]);
   p[Atk]=std::min(attackLimit,p[Atk]);p[Dec]=std::min(decayLimit,p[Dec]);p[Sus]=std::min(sustainLimit,p[Sus]);
   if(global[ColourXY]){
    p[Hybrid]=mix(p[Hybrid],1.f,macros[0]);p[Hybrid]*=1-macros[1];
@@ -321,7 +323,8 @@ struct Layer {
      if(mode==6){g.inc*=ratio(std::round(rng.bipolar()*2)*12);g.bank=drift::kernels().bank(g.inc);length*=.25f+.75f*rng.unit();clock*=.12f+.88f*rng.unit();}
      if(mode==7||mode==5)length=std::min(length,.09f*sr);
      g.step=1/length;g.phase=0;g.pan=rng.bipolar()*clamp(p[Spread]);
-     g.pos=tile(s,position+rng.bipolar()*clamp(p[Spray])*.5f)*n;
+     float rawCentre=position+rng.bipolar()*clamp(p[Spray])*.5f;
+     g.pos=(tiles.style==3?tile(s,rawCentre):rawCentre)*n;
      // Each grain completes inside the region where it was born, even during a drag.
      g.regionLo=seeking?p[Start]*n:0;g.regionSpan=seeking?std::max(1.,double(p[End]*n)-g.regionLo):0;
      if(mode!=7)g.pos-=length*g.inc*.5;
@@ -365,6 +368,8 @@ struct Layer {
   }
   auto synth=pad.next(s,p,position,hzNote,sr,fm);
   out=out*sine(.25f*(1-pad.proportion))+synth*sine(.25f*pad.proportion);
+  if(mosaic>0||tiles.depth>0)
+   out=tiles.process(out,s,sr,pitch,position,p,seeking,tiles.style==3?0:mosaic);
   if(p[Link]==1)out=out*mix(1,other*3,blend);
   if(p[Link]==2)out=out*mix(1,clamp(std::abs(other)*5),blend);
   if(p[Link]==6)out=out+Stereo{other,other}*(blend*std::exp(-age*32));
@@ -450,11 +455,18 @@ struct SpectraBus {
  float amount=0;
  int partner[4]{};
  bool paired=false;
+ int style=0;
+ float sourcePower=0,sidePower=0,wetPower=0,sideGain=1,wetGain=1,link=0,activity=0;
+ float smoothing=.001f,tracking=.001f,join=0;
+ Stereo previousSide{},fromSide{};
+
  void prepare(float sr){
   memory=std::make_unique<drift::SpectralMemory>();memory->prepare(sr);amount=0;
+  smoothing=1-std::exp(-1/(.045f*sr));tracking=1-std::exp(-1/(.018f*sr));
  }
  void route(const Patch& p,const Sound* const* sounds,bool solo){
-  int choice=int(p.main[SpectraPair]);
+  int prev[4];std::copy_n(partner,4,prev);
+  style=int(p.main[GlassMode]);int choice=int(p.main[SpectraPair]);
   bool use[4];int first=-1;
   for(int i=0;i<4;i++){
    use[i]=sounds[i]&&p.layer[i][Enable]&&(!solo||p.layer[i][Solo]);
@@ -474,15 +486,58 @@ struct SpectraBus {
   // With no spatial source mix, use the second available recording as the imprint.
   if(!choice&&first>=0&&!p.main[Finder]&&!p.main[BlendXY])
    for(int i=0;i<4;i++)if(use[i])partner[i]=partner[first];
+  if(!std::equal(prev,prev+4,partner)&&amount>0&&style!=2){
+   join=1;fromSide=previousSide;
+  }
  }
  Stereo process(Stereo dry,Stereo side,float target,float sr){
-  if(!amount&&target>0)memory->reset();
+  if(!amount&&target>0){
+   memory->reset();sourcePower=sidePower=wetPower=link=activity=0;
+   sideGain=wetGain=1;join=0;previousSide={};
+  }
   amount+=clamp(target-amount,-50/sr,50/sr);
-  if(amount<=0){amount=0;return dry;}
+  if(amount<=0){amount=activity=0;return dry;}
+  if(style!=2){
+   if(join>0){
+    float f=drift::smooth(join);side=side*(1-f)+fromSide*f;join-=1/(.009f*sr);
+   }
+   previousSide=side;
+   // Follow the actual sound of the partner, including partials absent in
+   // the carrier. Do not turn silence or noise-floor sources into loud pads.
+   auto power=[](Stereo x){return .5f*(x.l*x.l+x.r*x.r);};
+   sourcePower+=tracking*(power(dry)-sourcePower);
+   sidePower+=tracking*(power(side)-sidePower);
+   float match=std::sqrt(sourcePower/(sidePower+1.e-9f));
+   sideGain+=smoothing*(clamp(match,0.f,1.8f)-sideGain);
+   float goal=paired?clamp(sidePower*1.e7f)*clamp(sourcePower*1.e7f):0.f;
+   link+=tracking*(goal-link);
+   Stereo donor=side*sideGain;
+   float cross=amount*link;
+   // A short spectral trail remains tied to a moving target. Prism also
+   // moves a copy up one octave. The phase-vocoder never freezes its input.
+   float pitchShift=style==1?2.f:1.f;
+   float hold=mix(.75f,.43f,link)*amount;
+   auto z=memory->tick(dry.l,dry.r,pitchShift,hold,cross,.38f*amount,true,
+                       donor.l,donor.r,paired,.84f*cross,style==1?.25f:0.f);
+   Stereo spectral{z[0],z[1]};
+   wetPower+=tracking*(power(spectral)-wetPower);
+   wetGain+=smoothing*(clamp(std::sqrt(sourcePower/(wetPower+1.e-9f)),.6f,2.6f)-wetGain);
+   float ready=clamp((float(memory->frameCount())-4.f)/4.f);
+   // Retain dry attack during FFT warm-up.
+   float send=style==1?.30f:.84f;
+   float balance=send*cross;
+   float wash=amount*ready*(style==1?.87f:mix(.92f,.49f,link));
+   Stereo wet=spectral*(wetGain*sine(.25f*wash));
+   float focus=sine(.25f*(1-wash));
+   wet+=donor*(focus*sine(.25f*balance));
+   activity=std::max(activity*.999f,std::abs(wet.l)+std::abs(wet.r));
+   return dry*(focus*sine(.25f*(1-balance)))+wet;
+  }
   // Full travel stays live. The legacy processor's freeze threshold is .995.
   auto wet=memory->tick(dry.l,dry.r,1.f,paired?.52f*amount:std::min(.99f,amount),
                         paired?amount:0.f,0,true,side.l,side.r,paired,paired?.72f*amount:0.f);
   float f=.78f*amount*clamp((float(memory->frameCount())-4.f)/4.f);
+  activity=std::max(activity*.999f,f*(std::abs(wet[0])+std::abs(wet[1])));
   return dry*(1-f)+Stereo{wet[0],wet[1]}*f;
  }
 };
@@ -503,7 +558,7 @@ struct Synth {
  void prepare(float rate){
   sr=rate;spectra.prepare(sr);rack.prepare(sr);(void)sine(0);(void)drift::kernels();panic();
  }
- void panic(){spectra.amount=0;for(auto& v:voice)v.key=-1;for(auto& e:exp)e={};for(auto& p:pedal)p=false;tail={};tick=0;}
+ void panic(){spectra.amount=spectra.activity=0;for(auto& v:voice)v.key=-1;for(auto& e:exp)e={};for(auto& p:pedal)p=false;tail={};tick=0;}
  bool adaptive()const{return patch.main[PlayFeel]==1||patch.main[PlayFeel]==2;}
  void release(Voice& v){
   if(v.up)return;
@@ -524,6 +579,10 @@ struct Synth {
   pedal[ch]=on;
   if(!on)for(auto& v:voice)if(v.key>=0&&v.held&&!pedal[1]&&!pedal[v.ch])release(v);
  }
+ void replay(){
+  for(auto& v:voice)if(v.key>=0&&!v.up)v.seeker.restart=true;
+  tick=0;
+ }
  void on(int key,int ch,float vel,bool mouse=false){
   auto g=patch.main;
   int cap=std::clamp(int(g[Voices]),1,32);
@@ -540,15 +599,18 @@ struct Synth {
    if((v.up&&!pick->up)||(v.up==pick->up&&v.stamp<pick->stamp))pick=&v;
   }
   Voice& v=*pick;
-  if(cap==1&&g[Legato]&&!adaptive()&&v.key>=0&&!v.up){v.key=key;v.ch=ch;v.vel=vel;v.held=false;tick=0;return;}
+  if(cap==1&&g[Legato]&&!adaptive()&&v.key>=0&&!v.up&&v.mouse==mouse){v.key=key;v.ch=ch;v.vel=vel;v.held=false;if(g[Finder]&&g[HomeOn])v.seeker.restart=true;tick=0;return;}
   if(v.key>=0)tail+=v.last;
   float old=v.key<0?float(key):v.note;
   v=Voice{};v.note=g[Glide]?old:float(key);v.key=key;v.ch=ch;v.vel=vel;v.stamp=++stamp;v.born=framesPlayed;
-  v.mouse=mouse;v.seeker.rng.x=1+uint32_t(stamp)*747u;
+  v.mouse=mouse;v.seeker.instant=mouse&&g[ProbeOn];v.seeker.rng.x=1+uint32_t(stamp)*747u;
   for(auto& l:v.layer){l.articulation(feel,handoff,g[ChangeTime]);if(mouse){l.attackLimit=.024f;l.releaseLimit=.23f;}}
   for(int i=0;i<4;i++)v.layer[i].rng.x=1+uint32_t(g[Seed])+113*i+key*31+uint32_t(g[Lock]?0:stamp*57);
   for(int i=0;i<4;i++)v.layer[i].oscillatorRng.x=v.layer[i].rng.x^0x8b9f2199u;
-  for(auto& l:v.layer)l.tileRng.x=l.rng.x^0x56b61f3du;
+  for(auto& l:v.layer){
+   l.tileRng.x=l.rng.x^0x56b61f3du;
+   l.tiles.random.x=l.rng.x^0x5b8d2633u;
+  }
   tick=0;
  }
  Stereo next(){
@@ -610,7 +672,7 @@ struct Synth {
      for(int i=0;i<4;i++){
       v.away[i]=v.layer[i];auto& l=v.away[i];
       for(auto& grain:l.grains)grain.phase=1;
-      l.clock=0;l.seeking=false;l.rng.x^=0xd1b54a35u;
+      l.tiles.reset();l.tiles.random.x^=0x7ac8a391u;l.clock=0;l.seeking=false;l.rng.x^=0xd1b54a35u;
      }
     }
     v.awayReady=seek.probing;
@@ -621,6 +683,18 @@ struct Synth {
      v.dest[i]=audible&&seek.primed?seek.main.gain(i):0;
      v.altDest[i]=audible&&seek.probing?seek.probe.gain(i):0;
      power+=v.dest[i]*v.dest[i];altPower+=v.altDest[i]*v.altDest[i];
+    }
+    // Cross an empty middle row without dropping a travelling pad to silence.
+    if(seek.travelling&&seek.main.height<=1.0001f){
+     int first=-1,last=-1;float row=seek.main.y*3;
+     for(int i=0;i<4;i++)if(sound[i]&&patch.layer[i][Enable]&&(!anySolo||patch.layer[i][Solo])){
+      if(i<=row)first=i;
+      if(i>=row&&last<0)last=i;
+     }
+     if(first>=0&&last>first+1){
+      float f=(row-first)/(last-first);
+      v.dest[first]=std::sqrt(1-f);v.dest[last]=std::sqrt(f);power=1;
+     }
     }
     if(seek.primed||seek.probing)for(int i=0;i<4;i++){
      if(power>0)v.dest[i]/=std::sqrt(power);
@@ -660,10 +734,16 @@ struct Synth {
    }
    if(effect&&spectra.paired){
     float f=seek.probing?drift::smooth(seek.depth):0;
+    float divisor[4]{};
+    if(spectra.style!=2)for(int i=0;i<4;i++){
+     int j=spectra.partner[i];if(j<0)continue;
+     float w=seek.primed?v.hand[i]:weights[i];
+     divisor[j]+=w*(1-f)+v.alt[i]*f;
+    }
     for(int i=0;i<4;i++){
      int j=spectra.partner[i];if(j<0)continue;
      float a=seek.primed?v.hand[i]:weights[i];
-     imprint+=(lanes[j]*(a*(1-f))+away[j]*(v.alt[i]*f))*drift::smooth(v.fade);
+     imprint+=(lanes[j]*(a*(1-f))+away[j]*(v.alt[i]*f))*(drift::smooth(v.fade)/std::max(1.f,divisor[j]));
     }
    }
    v.last=sum;mixdown+=sum;

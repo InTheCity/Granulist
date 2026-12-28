@@ -53,6 +53,26 @@ int main(){
   s.patch.layer[1][Enable]=1;g[Finder]=g[Mosaic]=g[Spectra]=g[SpectraPair]=0;
   render(2048);check(s.spectra.amount==0);
  }
+ // Test landing against the voice clock, independent of both smoothing knobs.
+ for(float rate:{44100.f,48000.f,96000.f})for(int unit=0;unit<3;unit++)for(int mouse=0;mouse<2;mouse++){
+  Patch copy=s.patch;auto g=copy.main;
+  g[Finder]=g[HomeOn]=1;g[HomeHold]=.125f;g[HomeTravel]=.75f;
+  g[SeekGlide]=1.5f;g[SeekMix]=2;g[ReturnUnit]=float(unit);
+  g[HomeX]=.18f;g[HomeY]=0;g[FindX]=.85f;g[FindY]=1;
+  g[SeekMotion]=3;g[WidthLaw]=1;g[FindWidth]=.19f;
+  double expected=.875*(unit==1?.5:unit==2?8.:1.);
+  Seeker r;
+  for(int i=0;i<rate*(expected+.002);i+=32){
+   r.age=i/double(rate);
+   r.update(g,copy.layer[0]+Curve,&sound,.8f,32/rate,rate,120,i==0,mouse!=0);
+   check(r.age>=expected-.000001||!r.arrived);
+   if(r.arrived)break;
+  }
+  check(r.arrived&&std::abs(r.landedAt-expected)<=32/rate+.000001);
+  check(std::abs(r.main.x-.85f)<.0001f&&std::abs(r.main.y-1)<.0001f);
+  r.restart=true;r.age+=.1;r.update(g,copy.layer[0]+Curve,&sound,.8f,32/rate,rate,120,false,mouse!=0);
+  check(!r.arrived&&r.atStart&&std::abs(r.main.x-.18f)<.0001f);
+ }
  for(int cap:{4,8,16,32}){
   s.panic();s.patch.main[Voices]=float(cap);
   for(int i=0;i<cap;i++)s.on(48+i,i%16+1,.7f);
