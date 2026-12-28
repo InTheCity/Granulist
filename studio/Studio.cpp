@@ -489,6 +489,7 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   if(editingHome){gestureFor(HomeX,HomeWidth,false);editingHome=false;}
   if(boxDrag)gestureFor(FindX,FindHeight,false);
   if(xyDrag)gestureFor(X,Y,false);
+  if(boxDrag)gripCursor(0);
   boxDrag=0;xyDrag=false;
  }
  void toneSetup(){
@@ -516,46 +517,116 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   return {r.getX()+x*r.getWidth(),r.getCentreY()+(y-.5f)*laneHeight+4,
           w*r.getWidth(),h*laneHeight-8};
  }
+ // Hit-test the exact box we draw, including the shorter Return target.
+ Rectangle<float> paintedTarget(){
+  auto b=windowBox();
+  return value(base+HomeOn)>.5f?b.withTrimmedTop((laneHeight-8)*.5f+1):b;
+ }
+ struct Grips{float left,right,mid;};
+ Grips grips(Rectangle<float> b){
+  auto r=rows[0].wave;
+  float c=clamp(b.getCentreX(),r.getX()+19.f,r.getRight()-19.f);
+  return {std::max(float(r.getX()),std::min(b.getX(),c-25)),
+          std::min(float(r.getRight()),std::max(b.getRight(),c+25)),c};
+ }
+ int hitTarget(Point<float> q){
+  auto b=paintedTarget();auto a=grips(b);
+  if(q.x<a.left-11||q.x>a.right+11||q.y<b.getY()-9||q.y>b.getBottom()+9)return 0;
+  const float dx=std::abs(q.x-a.mid),dy=std::abs(q.y-b.getCentreY());
+  if(dx<=10&&dy<=7)return 1;
+  if(dx<=16){
+   if(std::abs(q.y-b.getY())<=8)return 4;
+   if(std::abs(q.y-b.getBottom())<=8)return 5;
+  }
+  if(dy<=std::max(14.f,b.getHeight()*.5f)){
+   if(std::abs(q.x-a.left)<=10)return 2;
+   if(std::abs(q.x-a.right)<=10)return 3;
+  }
+  return b.expanded(0,3).contains(q)||(dy<=12&&q.x>=a.left&&q.x<=a.right)?1:0;
+ }
+ int hoverGrip=0;
+ bool inWaves(Point<float> q){
+  auto w=rows[0].wave;
+  return value(base+Finder)>.5f&&q.x>=w.getX()-7&&q.x<=w.getRight()+7&&q.y>=rows[0].rect.getY()-4&&q.y<top;
+ }
+ void gripCursor(int hit){
+  if(hoverGrip==hit)return;
+  hoverGrip=hit;
+  auto cursorType=hit==1?MouseCursor::DraggingHandCursor:
+                  hit==2||hit==3||hit==7?MouseCursor::LeftRightResizeCursor:
+                  hit==4||hit==5?MouseCursor::UpDownResizeCursor:MouseCursor::NormalCursor;
+  setMouseCursor(MouseCursor(cursorType));repaint();
+ }
+ void mouseMove(const MouseEvent& e)override{
+  if(!boxDrag)gripCursor(inWaves(e.position)?hitTarget(e.position):0);
+ }
+ void mouseExit(const MouseEvent&)override{if(!boxDrag)gripCursor(0);}
+ void mouseWheelMove(const MouseEvent& e,const MouseWheelDetails& wheel)override{
+  if(!boxDrag&&!probing&&!editingHome&&inWaves(e.position)&&hitTarget(e.position)){
+   if(wheel.isInertial||wheel.deltaY==0)return;
+   float w=clamp(value(base+FindWidth)*std::exp2(clamp(wheel.deltaY*2.f,-1.f,1.f)),.01f,1.f);
+   float centre=(windowBox().getCentreX()-rows[0].wave.getX())/rows[0].wave.getWidth();
+   proc.set(base+FindWidth,w);proc.set(base+FindX,clamp(centre,w*.5f,1-w*.5f));
+   repaint();return;
+  }
+  Component::mouseWheelMove(e,wheel);
+ }
+ bool grabbed=false;
+ float origX=0,origY=0,origWidth=0,origHeight=0;
  void beginBox(const MouseEvent& e){
   auto b=windowBox();auto q=e.position;
-  boxDrag=1;
-  grabX=grabY=0;
-  leftEdge=b.getX();rightEdge=b.getRight();upper=b.getY();lower=b.getBottom();
-  if(e.mods.isCtrlDown()){boxDrag=7;grabX=q.x;}
-  else if(e.mods.isShiftDown()){boxDrag=6;leftEdge=q.x;upper=q.y;}
-  else if(b.expanded(4.f).contains(q)){
-   grabX=q.x-b.getCentreX();grabY=q.y-b.getCentreY();
-   if(b.getWidth()<16&&std::abs(q.x-b.getCentreX())<3)boxDrag=1;
-   else if(std::abs(q.x-leftEdge)<6)boxDrag=2;
-   else if(std::abs(q.x-rightEdge)<6)boxDrag=3;
-   else if(std::abs(q.y-upper)<7)boxDrag=4;
-   else if(std::abs(q.y-lower)<7)boxDrag=5;
-  }
-  if(value(base+SeekMotion)>0&&boxDrag==1)proc.set(base+SeekMotion,0);
-  gestureFor(FindX,FindHeight,true);moveBox(e);startMouse();
+  int hit=hitTarget(q);
+  grabbed=hit==1;
+  boxDrag=e.mods.isCtrlDown()?7:e.mods.isShiftDown()?6:hit?hit:1;
+  grabX=q.x;grabY=q.y;
+  auto r=rows[0].wave;
+  origWidth=value(base+FindWidth);origHeight=value(base+FindHeight);
+  origX=(b.getCentreX()-r.getX())/r.getWidth();
+  origY=.5f+(b.getCentreY()-r.getCentreY())/laneHeight;
+  leftEdge=origX-origWidth*.5f;rightEdge=origX+origWidth*.5f;
+  upper=origY-origHeight*.5f;lower=origY+origHeight*.5f;
+  gripCursor(boxDrag);
+  gestureFor(FindX,FindHeight,true);
+  if((boxDrag==1&&!grabbed)||boxDrag==6)moveBox(e);
+  startMouse();
  }
  void moveBox(const MouseEvent& e){
   auto r=rows[0].wave;
   auto norm=[&](float x){return clamp((x-r.getX())/r.getWidth());};
   auto laneY=[&](float y){return clamp(.5f+(y-r.getCentreY())/laneHeight,0,4);};
-  float w=value(base+FindWidth),h=value(base+FindHeight);
-  float x=value(base+FindX),y=.5f+3*value(base+FindY);
-  if(boxDrag==7)w=clamp((rightEdge-leftEdge+2*(e.position.x-grabX))/r.getWidth(),.01f,1.f);
+  float w=origWidth,h=origHeight,x=origX,y=origY;
+  const float dx=(e.position.x-grabX)/r.getWidth(),dy=(e.position.y-grabY)/laneHeight;
+  // Relative resizing preserves the opposite edge and the pickup offset.
+  if(boxDrag==2){w=clamp(origWidth-dx,.01f,std::max(.01f,rightEdge));x=rightEdge-.5f*w;}
+  if(boxDrag==3){w=clamp(origWidth+dx,.01f,std::max(.01f,1-leftEdge));x=leftEdge+.5f*w;}
+  if(boxDrag==4){h=clamp(origHeight-dy,1,std::max(1.f,lower));y=lower-h*.5f;}
+  if(boxDrag==5){h=clamp(origHeight+dy,1,std::max(1.f,4-upper));y=upper+h*.5f;}
+  if(boxDrag==7)w=clamp(origWidth+2*dx,.01f,1.f);
   if(boxDrag==1){
-   x=norm(e.position.x-grabX);
-   y=h<=1.001f?.5f+3*sourceAt(e.position.y):laneY(e.position.y-grabY);
+   if(grabbed&&std::abs(e.position.x-grabX)<2&&std::abs(e.position.y-grabY)<2)return;
+   if(value(base+SeekMotion)>0)proc.set(base+SeekMotion,0);
+   x=grabbed?origX+dx:norm(e.position.x);
+   if(!grabbed)y=h<=1.001f?.5f+3*sourceAt(e.position.y):laneY(e.position.y);
+   else{
+    y=origY+(std::abs(e.position.y-grabY)<=3?0.f:dy);
+    if(h<=1.001f&&std::abs(y-.5f-std::round(y-.5f))<.06f&&std::abs(dy)>.06f)y=.5f+std::round(y-.5f);
+   }
   }
-  if(boxDrag==2||boxDrag==3||boxDrag==6){
-   float a=norm(boxDrag==2?rightEdge:leftEdge),b=norm(e.position.x);
+  if(boxDrag==6){
+   float a=norm(grabX),b=norm(e.position.x);
    w=clamp(std::abs(b-a),.01f,1.f);x=(a+b)*.5f;
+   float start=laneY(grabY),end=laneY(e.position.y);
+   h=clamp(std::abs(end-start),1.f,4.f);y=(start+end)*.5f;
+   if(h<=1)y=std::floor(std::min(3.999f,start))+.5f;
   }
-  if(boxDrag>=4&&boxDrag<=6){
-   float a=laneY(boxDrag==4?lower+4:upper-4),b=laneY(e.position.y+(boxDrag==4?-4:4));
-   h=clamp(std::abs(b-a),1.f,4.f);y=(a+b)*.5f;
-   if(boxDrag==6&&h<=1)y=std::floor(std::min(3.999f,laneY(upper)))+.5f;
+  if(boxDrag!=4&&boxDrag!=5){
+   if(boxDrag!=1)motionParam(FindWidth,w);
+   motionParam(FindX,clamp(x,.5f*w,1-.5f*w));
   }
-  motionParam(FindWidth,w);motionParam(FindHeight,h);
-  motionParam(FindX,clamp(x,.5f*w,1-.5f*w));motionParam(FindY,(clamp(y,.5f*h,4-.5f*h)-.5f)/3);
+  if(boxDrag==1||boxDrag==4||boxDrag==5||boxDrag==6){
+   if(boxDrag!=1)motionParam(FindHeight,h);
+   motionParam(FindY,(clamp(y,.5f*h,4-.5f*h)-.5f)/3);
+  }
   repaint();
  }
  std::unique_ptr<State::ComboBoxAttachment> targetAttachment;
@@ -713,6 +784,7 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
  ~Editor()override{finishMove();endTouch();if(!proc.live)proc.hold=false;setLookAndFeel(nullptr);}
  void timerCallback()override{
   if((probing||editingHome||boxDrag)&&value(base+Finder)<.5f)finishMove();
+  if(hoverGrip&&value(base+Finder)<.5f)gripCursor(0);
   if(probing&&!ModifierKeys::getCurrentModifiersRealtime().isRightButtonDown())finishMove();
   if((boxDrag||editingHome)&&!ModifierKeys::getCurrentModifiersRealtime().isLeftButtonDown())finishMove();
   if(page==6){
@@ -889,12 +961,11 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   if(i>=0&&!e.mods.isRightButtonDown())browse(i);
  }
  void mouseDown(const MouseEvent& e)override{
-  auto w=rows[0].wave;
-  if(value(base+Finder)>.5f&&e.x>=w.getX()&&e.x<=w.getRight()&&e.y>=rows[0].rect.getY()&&e.y<top){
+  if(inWaves(e.position)){
    if(e.mods.isRightButtonDown()){startProbe(e);return;}
    if(!e.mods.isLeftButtonDown())return;
    int row=std::clamp((e.y-rows[0].rect.getY())/laneHeight,0,3);
-   if(value(base+HomeOn)>.5f&&e.y<rows[row].wave.getCentreY()&&!e.mods.isShiftDown()){
+   if(value(base+HomeOn)>.5f&&e.y<rows[row].wave.getCentreY()&&!e.mods.isShiftDown()&&!hitTarget(e.position)){
     beginHome(e,sourceAt(e.position.y));return;
    }
    beginBox(e);return;
@@ -1046,17 +1117,41 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
     }
    };
    bool home=value(base+HomeOn)>.5f;
-   auto box=windowBox();
+   auto box=paintedTarget();
    if(home){
     auto a=regionBox(value(base+HomeX),value(base+HomeY),value(base+HomeWidth),1);
     show(a.withHeight(a.getHeight()*.5f-1),Colour(0xffff928b),"START",1);
-    box=box.withTrimmedTop((laneHeight-8)*.5f+1);
    }
-   show(box,accents[1],"TARGET",1);
-   for(float edge:{box.getY(),box.getBottom()})g.fillRoundedRectangle(box.getCentreX()-8,edge-2,16,4,2);
+   auto a=grips(box);
+   int hot=boxDrag?boxDrag:hoverGrip;
+   auto amber=accents[1];
+   g.setColour(amber.withAlpha(hot?.27f:.15f));g.fillRoundedRectangle(box,4);
+   g.setColour(amber);g.drawRoundedRectangle(box,4,2);
+   float mid=box.getCentreY();
+   auto grip=[&](int id,float x,float y,float width,float height){
+    g.setColour(ink);g.fillRoundedRectangle(x-width/2-1,y-height/2-1,width+2,height+2,4);
+    g.setColour(hot==id?white:amber);g.fillRoundedRectangle(x-width/2,y-height/2,width,height,3);
+   };
+   if(box.getWidth()<50){
+    g.setColour(amber);g.drawHorizontalLine(int(mid),a.left,a.right);
+   }
+   grip(2,a.left,mid,9,20);grip(3,a.right,mid,9,20);
+   grip(4,a.mid,box.getY(),23,6);grip(5,a.mid,box.getBottom(),23,6);
+   float chip=box.getWidth()>=96?76.f:21.f;
+   g.setColour(hot==1?amber:ink);g.fillRoundedRectangle(a.mid-chip*.5f,mid-9,chip,18,4);
+   g.setColour(hot==1?ink:amber);
+   float dots=a.mid-chip*.5f+8;
+   for(int k=0;k<2;k++)for(int n=0;n<3;n++)g.fillEllipse(dots+k*4-1,mid-5+n*4,2.f,2.f);
+   if(chip>30)label("TARGET",int(dots+10),int(mid-11),55,11,hot==1?ink:amber);
    if(proc.active.load()&&proc.seekW.load()>0){
     auto actual=regionBox(proc.seekX.load(),proc.seekY.load(),proc.seekW.load(),proc.seekH.load());
-    g.setColour(white);g.drawVerticalLine(int(actual.getCentreX()),actual.getY(),actual.getBottom());
+    g.setColour(white);
+    int mark=int(actual.getCentreX());
+    if(std::abs(mark-a.mid)>chip*.5f)g.drawVerticalLine(mark,actual.getY(),actual.getBottom());
+    else{
+     if(actual.getY()<mid-10)g.drawVerticalLine(mark,actual.getY(),mid-10);
+     if(actual.getBottom()>mid+10)g.drawVerticalLine(mark,mid+10,actual.getBottom());
+    }
    }
    float amt=std::max(proc.depth.load(),value(base+ProbeOn));
    if(amt>.001f)show(regionBox(value(base+ProbeX),value(base+ProbeY),value(base+ProbeWidth),1),Colour(0xffdab6ff),"EXPLORE",amt);
@@ -1069,7 +1164,11 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
    const char* tips[]={"Pin and drag to stay in place   /   Right-drag to explore","Smart fade shortens old tails. Hold follows the last key.","Solo flow hands the sound to the newest key. Hold latches it.","Soft keys  /  110 ms attack and 1.1 s release limits","Synth keys  /  9 ms attack and 270 ms release limits","Pluck  /  Fast attack, short decay and a light sustain"};
    hints[page]=String(tips[int(value(base+PlayFeel))]);
   }
-  if(seekOn)hints[page]=value(base+HomeOn)>.5f?"Edit START above and TARGET below. New notes travel from start to target.":"Shift-drag to draw. Ctrl-drag to resize. Right-drag to explore without changing the target.";
+  if(seekOn)hints[page]=value(base+HomeOn)>.5f?"Edit START above and TARGET below. New notes travel from start to target.":"Drag TARGET to move. Drag grips or scroll to resize. Shift-drag to draw. Right-drag to explore.";
+  if(seekOn&&(hoverGrip||boxDrag)){
+   int id=boxDrag?boxDrag:hoverGrip;
+   hints[page]=String(id==1?"Move target":id==4||id==5?"Resize height":"Resize width")+"   /   "+String(value(base+FindWidth)*100,1)+"%   /   "+String(value(base+FindHeight),2)+" lanes   /   Wheel adjusts width";
+  }
   if(page==6)label(seekOn?"Seeker controls sources":value(base+ColourXY)>.5f?"Tone / Morph sets depth":"Drag XY to morph",628,top+36,w-957,13,mute);
   else{
    String title="Source "+String(slot+1);

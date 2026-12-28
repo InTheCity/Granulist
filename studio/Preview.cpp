@@ -94,5 +94,44 @@ int main(int argc,char** argv){
  ui->mouseUp(target);act(96);
  if(p->active.load()){std::cerr<<"Mouse release failed";return 24;}
  std::cout<<"Passed target, start, right-drag, return and pointer gate checks"<<std::endl;
+ // Verify the grips in editor coordinates, including a five-pixel window.
+ p->set(b+ClickKeys,1);
+ auto at=[&](float x,float y){
+  auto r=ui->rows[0].wave;
+  return pointer(0,(x-r.getX())/r.getWidth(),(y-r.getY())/r.getHeight(),left);
+ };
+ for(int width:{1100,1240,1920})for(int split:{0,1}){
+  ui->setSize(width,width==1100?814:942);
+  p->set(b+HomeOn,float(split));p->set(b+FindHeight,1);p->set(b+FindY,1.f/3);
+  for(float span:{.01f,.05f,.29f,1.f}){
+   p->set(b+FindX,.5f);p->set(b+FindWidth,span);
+   auto box=ui->paintedTarget();auto handles=ui->grips(box);
+   float x=handles.mid,y=box.getCentreY();
+   if(ui->hitTarget({x,y})!=1||ui->hitTarget({handles.left,y})!=2||ui->hitTarget({handles.right,y})!=3
+      ||ui->hitTarget({x,box.getY()})!=4||ui->hitTarget({x,box.getBottom()})!=5)return 25;
+   if(span==1)continue;
+   auto grab=at(handles.right-5,y);ui->mouseDown(grab);
+   if(ui->boxDrag!=3||std::abs(val(FindWidth)-span)>.0001f)return 26;
+   auto dragRight=at(handles.right+21,y);ui->mouseDrag(dragRight);ui->mouseUp(dragRight);
+   auto grown=ui->paintedTarget();
+   if(std::abs(grown.getX()-box.getX())>.1f||std::abs(grown.getRight()-box.getRight()-26)>.1f)return 27;
+   auto pick=at(grown.getCentreX(),y);ui->mouseDown(pick);
+   if(ui->boxDrag!=1)return 28;
+   auto slide=at(grown.getCentreX()+28,y+2);ui->mouseDrag(slide);ui->mouseUp(slide);
+   auto moved=ui->paintedTarget();
+   if(std::abs(moved.getX()-grown.getX()-28)>.1f||std::abs(moved.getY()-box.getY())>.1f)return 29;
+   auto edge=at(moved.getCentreX(),moved.getY()+2);ui->mouseDown(edge);
+   if(ui->boxDrag!=4)return 30;
+   auto pull=at(moved.getCentreX(),moved.getY()-19);ui->mouseDrag(pull);ui->mouseUp(pull);
+   auto taller=ui->paintedTarget();
+   if(std::abs(taller.getBottom()-moved.getBottom())>.1f||std::abs(taller.getHeight()-moved.getHeight()-21)>.1f)return 31;
+   auto middle=at(taller.getCentreX(),taller.getCentreY());
+   juce::MouseWheelDetails wheel{};wheel.deltaY=.12f;
+   ui->mouseWheelMove(middle,wheel);
+   if(ui->paintedTarget().getWidth()<=taller.getWidth())return 32;
+   p->set(b+FindHeight,1);p->set(b+FindY,1.f/3);
+  }
+ }
+ std::cout<<"Passed grip hit zones, anchored resize, move, wheel and Return checks at three editor sizes"<<std::endl;
  return 0;
 }

@@ -1,5 +1,5 @@
 DRIFT GRANULIST  /  FORGE
-2.5.0 beta | Windows x64 VST3 instrument
+2.5.1 beta | Windows x64 VST3 instrument
 
 INSTALL
 Copy the entire Drift Granulist Forge.vst3 directory to
@@ -133,8 +133,11 @@ MIDI work. Engage Hold to keep playing between gestures.
 TARGET    Click a new position or drag the orange window. Move between
           rows to blend. A one-lane window stays on that source throughout
           the waveform, then crossfades through the gap between rows.
-          Shift-drag to draw a box. Ctrl-drag changes width around its
-          centre. Resize by dragging the sides or vertical handles.
+          Grab the dotted centre or TARGET label to move the box. Drag
+          either side grip for width, or the top and bottom for height.
+          The opposite edge stays fixed. Scroll over the box to adjust
+          width. Narrow boxes keep the grips outside the actual region.
+          Shift-drag draws a new box. Ctrl-drag resizes symmetrically. Resize by dragging the sides or vertical handles.
           Moving the target by hand switches movement back to Manual.
 EXPLORE   Press and hold the right button anywhere across the four rows.
           Drag the violet window across or between recordings. Release to
