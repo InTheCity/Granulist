@@ -1,0 +1,69 @@
+name: Forge macOS Universal
+on:
+  push:
+    branches: [granulist-forge]
+    paths: ['.github/workflows/forge-mac.yml', 'studio/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v5
+      - name: Assemble the Forge source
+        run: |
+          unzip -oq Drift_Granulist_V03_R4_COMPLETE_SOURCE.zip
+          for rev in r5 r6 r9 r10 r11 r12 r13 r14 r16 r17 r18 r19 r20 r21 r22 r23 r24 r25 r26 r27 r28 r29 r29fix r30 r301 r302 r303 r304 r305 r306 v1 v11 v111 v112 v113 v12 v12fix v121 v122 v122fix v123 v124 v127 v128 v130 v2; do
+            python3 "ci/apply-$rev.py"
+          done
+          python3 studio/prep.py
+          cd DriftGranulist
+          sed -i '' 's/FORMATS VST3 /FORMATS VST3 AU /' CMakeLists.txt
+          grep 'FORMATS VST3 AU' CMakeLists.txt
+      - name: Configure Apple silicon and Intel
+        working-directory: DriftGranulist
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64'
+      - name: Compile both formats
+        working-directory: DriftGranulist
+        run: cmake --build build -j 3 --target DriftGranulist_VST3 DriftGranulist_AU studio_qa
+      - name: Check architecture and sign the bundles locally
+        working-directory: DriftGranulist
+        run: |
+          mkdir -p stage
+          for path in build/DriftGranulist_artefacts/Release/{VST3,AU}/*; do
+            test -d "$path" || continue
+            b="stage/$(basename "$path")"
+            ditto "$path" "$b"
+            lipo -verify_arch arm64 x86_64 "$b/Contents/MacOS/Drift Granulist Forge"
+            codesign --force --sign - --timestamp=none "$b"
+            codesign --verify --strict --verbose "$b"
+          done
+          test -d "stage/Drift Granulist Forge.vst3"
+          test -d "stage/Drift Granulist Forge.component"
+          ditto -c -k stage ../Forge-Mac.zip
+      - name: Run DSP checks and validate Audio Unit
+        working-directory: DriftGranulist
+        run: |
+          ctest --test-dir build -R studio_audio --output-on-failure
+          mkdir -p "$HOME/Library/Audio/Plug-Ins/Components"
+          ditto "stage/Drift Granulist Forge.component" "$HOME/Library/Audio/Plug-Ins/Components/Drift Granulist Forge.component"
+          killall -9 AudioComponentRegistrar || true
+          sleep 3
+          auval -v aumu DgFg Drft
+      - name: Check VST3 automation, state and editor
+        if: always() && hashFiles('Forge-Mac.zip') != ''
+        working-directory: DriftGranulist
+        run: |
+          cmake --build build -j 3 --target GranulistPreview
+          build/GranulistPreview_artefacts/Release/GranulistPreview preview 'stage/Drift Granulist Forge.vst3'
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: Forge-Universal
+          path: |
+            Forge-Mac.zip
+            DriftGranulist/preview/*.png
+          if-no-files-found: warn
