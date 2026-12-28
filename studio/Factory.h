@@ -186,7 +186,7 @@ inline constexpr Recipe factory[]={
  {"Last Summer","RGWG","VSTT",34,100,7,48,533,11,17,88,61,51,7,46,71,10,'d',"Warm middle partials gradually thin out"},
  {"Basalt Column","WGRG","VTSV",17,67,11,49,458,15,11,13,82,43,6,31,39,9,'b',"Centred low brass with a slow beating edge"},
  {"Mantle","AGGS","STVI",38,97,17,74,617,20,17,42,71,46,4,28,56,11,'p',"Overlapping partials surge below the surface"},
- {"Gravity Well","WGSG","VITP",24,79,6,65,572,13,10,7,86,48,2,24,48,10,'c',"FM bass with a restrained higher shadow"},
+ {"Core Shadow","WGSG","VITP",24,79,6,65,572,13,10,7,86,48,2,24,48,10,'c',"FM bass with a restrained higher shadow"},
  {"Iron Root","GWWG","ITVT",11,59,23,43,449,18,14,24,75,67,10,37,35,9,'d',"Low pulse oscillators grind gently together"},
  {"Buried River","GSRG","TVIS",31,92,29,58,548,11,20,4,56,17,8,42,60,12,'b',"A wandering vowel emerges from deep grains"},
  {"Fault Plane","AGWG","IPTV",43,100,14,82,701,16,13,17,80,27,15,46,52,11,'p',"Detuned saws open slowly across the floor"},

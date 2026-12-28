@@ -79,6 +79,7 @@ int main(int argc,char** argv){
  p->set(studio::Fine,7);
  for(int i=0;i<studio::soundCount;i++){
   p->selectSound(i);
+  for(int j=0;j<i;j++)if(juce::String(studio::factory[j].title)==studio::factory[i].title)return 79;
   if(i>=100&&p->raw[4*studio::Count+studio::VoiceModel]->load()!=studio::designs[i-100].model)return 70;
   if(p->raw[studio::Count+studio::Tune]->load()!=5||std::abs(p->raw[studio::Fine]->load()-7)>.01){std::cerr<<"Forge check failed at line "<<__LINE__<<" see return code"<<std::endl;return 11;}
  }
