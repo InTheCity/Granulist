@@ -73,6 +73,20 @@ int main(){
   r.restart=true;r.age+=.1;r.update(g,copy.layer[0]+Curve,&sound,.8f,32/rate,rate,120,false,mouse!=0);
   check(!r.arrived&&r.atStart&&std::abs(r.main.x-.18f)<.0001f);
  }
+ {
+  auto g=s.patch.main;
+  s.panic();g[Finder]=0;g[SeekFade]=.35f;s.on(60,1,.9f);render(12000);
+  auto& voice=s.voice[0];auto stamp=voice.stamp;
+  g[Finder]=1;render(8400);check(std::abs(voice.seekMix-.5)<.003);
+  g[Finder]=0;render(4200);check(std::abs(voice.seekMix-.25)<.003);
+  g[Finder]=1;render(14400);check(voice.seekMix==1&&!voice.dual);
+  for(int mode=0;mode<=3;mode++){
+   g[VoiceModel]=float(mode);g[Finder]=1-g[Finder];check(render(19000)>.0001);
+   check(!voice.dual&&voice.stamp==stamp);
+  }
+  g[Finder]=0;g[VoiceModel]=0;s.off(60,1);render(5*48000);check(voice.key<0);
+  std::cout<<"Passed Seeker reversals and all voice models on a held note"<<std::endl;
+ }
  for(int cap:{4,8,16,32}){
   s.panic();s.patch.main[Voices]=float(cap);
   for(int i=0;i<cap;i++)s.on(48+i,i%16+1,.7f);

@@ -98,7 +98,8 @@ enum Master {
  PlayFeel,ChangeTime,Finder,FindX,FindY,FindWidth,FindHeight,ColourXY,
  SeekMotion,SeekSeconds,SeekRange,SeekGlide,HomeOn,HomeX,HomeY,HomeWidth,HomeHold,HomeTravel,HomeEdge,SeekMix,
  WidthLaw,WidthAmount,WidthSpeed,ClickKeys,ProbeWidth,ProbeEnter,ProbeExit,SeekBright,
- SeekSync,ProbeOn,ProbeX,ProbeY,MouseGate,Mosaic,Spectra,SpectraPair,TileMode,GlassMode,ReturnUnit,ReturnFire,TileBypass,GlassBypass,Total
+ SeekSync,ProbeOn,ProbeX,ProbeY,MouseGate,Mosaic,Spectra,SpectraPair,TileMode,GlassMode,ReturnUnit,ReturnFire,TileBypass,GlassBypass,SeekFade,
+ VoiceModel,VoiceDepth,VoiceColour,VoiceShape,VoiceDrift,VoiceRate,VoiceWidth,VoiceBody,Total
 };
 #include "Seeker.h"
 struct Patch {float layer[4][Count]{},main[Total]{};};
@@ -171,9 +172,11 @@ struct PadOscillator {
  bool primed=false;
 };
 #include "Textures.h"
+#include "Voicing.h"
 struct Layer {
  MosaicCloud tiles;
  PadOscillator pad;
+ PadVoice timbre;
  drift::RNG oscillatorRng;
  Grain grains[24];
  float scanPos[bands]{},smoothInc[bands]{};
@@ -276,6 +279,7 @@ struct Layer {
   float source=pc<0?p[Root]:p[Root]-float(forge::closest(pc,int(p[Root])%12))+.01f*p[SourceError];
   hzNote=hz(source+shift);
   pad.setup(p,hzNote,sr,oscillatorRng);
+  timbre.control(s.frames[frame],global,p,pad,sr);
   gain=clamp(p[Level],0,2)*mix(1,vel,p[Velocity])*(1+global[Pressure]*e.pressure);
   pan=clamp(p[Pan],-1,1);
   blend=clamp(p[Amount]);
@@ -367,6 +371,7 @@ struct Layer {
    out={sum,sum};
   }
   auto synth=pad.next(s,p,position,hzNote,sr,fm);
+  if(timbre.running&&pad.proportion>.00001f)synth=timbre.process(synth,s,pad,fm,age);
   out=out*sine(.25f*(1-pad.proportion))+synth*sine(.25f*pad.proportion);
   if(mosaic>0||tiles.depth>0)
    out=tiles.process(out,s,sr,pitch,position,p,seeking,tiles.style==3?0:mosaic);
@@ -385,7 +390,27 @@ struct Layer {
  float incState[bands]{},right=0;
 };
 struct Voice {
- Layer layer[4],away[4];
+ Layer layer[4],away[4],normal[4];
+ // Keep the outgoing readers alive during the handover. Reverse in place
+ // on a second toggle, with no new note, envelope or effect-rack reset.
+ double seekMix=0;
+ bool dual=false;
+ float coherence=0,pathEnergy=0;
+ void startFade(bool entering){
+  dual=true;coherence=pathEnergy=0;
+  for(int i=0;i<4;i++){
+   normal[i]=layer[i];
+   auto& incoming=entering?layer[i]:normal[i];
+   for(auto& grain:incoming.grains)grain.phase=1;
+   incoming.tiles.reset();incoming.clock=0;
+   incoming.velocity=0;
+  }
+ }
+ void finishFade(){
+  if(seekMix<=0)for(int i=0;i<4;i++)layer[i]=normal[i];
+  dual=false;
+ }
+
  Seeker seeker;
  bool mouse=false,awayReady=false;
  float hand[4]{},alt[4]{},dest[4]{},altDest[4]{};
@@ -551,6 +576,7 @@ struct Synth {
  const Sound* sound[4]{};
  float sr=48000,bpm=120,macros[8]{},explore[4]{-1,-1,-1,-1};
  int tick=0;
+ float normalWeight[4]{1,1,1,1},normalGoal[4]{1,1,1,1};
  float weights[4]{1,1,1,1},want[4]{1,1,1,1};
  float motionPhase=0,actualX=0,actualY=0;
  uint64_t stamp=0,framesPlayed=0;
@@ -569,6 +595,7 @@ struct Synth {
    auto& l=v.layer[i];l.release=l.env/(sr*std::min(l.releaseLimit,patch.layer[i][Rel]));
    if(patch.layer[i][ReleaseOnly]){l.age=0;l.env=1;l.release=1/(sr*std::min(l.releaseLimit,patch.layer[i][Rel]));}
   }
+  if(v.dual)for(int i=0;i<4;i++)v.normal[i].release=v.layer[i].release;
   if(v.awayReady)for(int i=0;i<4;i++)v.away[i].release=v.layer[i].release;
   tick=0;
  }
@@ -637,6 +664,7 @@ struct Synth {
     float x=(i&1)?actualX:1-actualX,y=(i&2)?actualY:1-actualY;
     want[i]=solo?(patch.layer[i][Solo]?1.f:0.f):(g[BlendXY]?std::sqrt(x*y):1.f);
     if(!patch.layer[i][Enable])want[i]=0;
+    normalGoal[i]=want[i];
     if(g[Finder]){
      // Integrate vertical overlap in lane units. One lane high gives a constant-power transition.
      float h=clamp(g[FindHeight],1.f,4.f),centre=clamp(g[FindY]*3.f+.5f,h*.5f,4.f-h*.5f);
@@ -649,7 +677,10 @@ struct Synth {
     macros[j]=mix(g[Knobs+j],mix(mix(a[0],a[8],actualX),mix(a[16],a[24],actualX),actualY),g[Morph]);
    }
   }
-  for(int i=0;i<4;i++)weights[i]+=std::min(1.f,350.f/sr)*(want[i]-weights[i]);
+  for(int i=0;i<4;i++){
+   weights[i]+=std::min(1.f,350.f/sr)*(want[i]-weights[i]);
+   normalWeight[i]+=std::min(1.f,350.f/sr)*(normalGoal[i]-normalWeight[i]);
+  }
   const float spectralDepth=g[GlassBypass]?0:g[Spectra];
   const bool effect=spectralDepth>0||spectra.amount>0;
   Stereo imprint{};
@@ -662,11 +693,15 @@ struct Synth {
     e.pressure=std::max(v.pressure,e.pressure);
     auto& seek=v.seeker;
     bool fresh=framesPlayed==v.born;
+    const bool requested=g[Finder]>.5f;
+    if(fresh)v.seekMix=requested?1.:0.;
+    if(v.dual&&v.seekMix==(requested?1.:0.))v.finishFade();
+    if(!v.dual&&requested!=(v.seekMix>0))v.startFade(requested);
     bool firstWindow=!seek.primed;
     if(g[Finder]||g[ProbeOn]||seek.probing||seek.primed){
      int idx=std::clamp(int(g[FindY]*3+.5f),0,3);
      seek.age=double(framesPlayed-v.born)/sr;
-     seek.update(g,patch.layer[idx]+Curve,sound[idx],v.vel,32/sr,sr,bpm,fresh,v.mouse);
+     seek.update(g,patch.layer[idx]+Curve,sound[idx],v.vel,32/sr,sr,bpm,fresh,v.mouse,v.dual&&!requested);
     }
     bool primeAway=seek.probing&&!v.awayReady;
     if(primeAway){
@@ -700,17 +735,18 @@ struct Synth {
     if(seek.primed||seek.probing)for(int i=0;i<4;i++){
      if(power>0)v.dest[i]/=std::sqrt(power);
      if(altPower>0)v.altDest[i]/=std::sqrt(altPower);
-     if(firstWindow)v.hand[i]=fresh?v.dest[i]:weights[i];
+     if(firstWindow)v.hand[i]=v.dest[i];
      if(primeAway)v.alt[i]=v.altDest[i];
     }
     for(int i=0;i<4;i++){
      auto p=patch.layer[i];
      if(sound[i]&&(p[Enable]||weights[i]>.0001f)){v.layer[i].control(*sound[i],sound[int(p[Donor])],p,g,macros,e,v.note+g[Cents]*.01f,v.vel,sr,bpm,32/sr,explore[i],chord,seek.primed?&seek.main:nullptr);
+      if(v.dual)v.normal[i].control(*sound[i],sound[int(p[Donor])],p,g,macros,e,v.note+g[Cents]*.01f,v.vel,sr,bpm,32/sr,explore[i],chord,nullptr);
       if(seek.probing)v.away[i].control(*sound[i],sound[int(p[Donor])],p,g,macros,e,v.note+g[Cents]*.01f,v.vel,sr,bpm,32/sr,-1,chord,&seek.probe);
      }
     }
    }
-   Stereo lanes[4]{},away[4]{},sum{},excursion{};bool alive=false;auto& seek=v.seeker;
+   Stereo lanes[4]{},away[4]{},sum{},excursion{},bed[4]{},baseMix{};bool alive=false;auto& seek=v.seeker;
    for(int i=0;i<4;i++){
     auto& l=v.layer[i];auto p=l.p;
     if(!sound[i]||(!patch.layer[i][Enable]&&weights[i]<.0001f)||v.key<p[Lo]||v.key>p[Hi]||(!v.up&&p[ReleaseOnly]))continue;
@@ -721,12 +757,33 @@ struct Synth {
      v.alt[i]+=std::min(1.f,350.f/sr)*(v.altDest[i]-v.alt[i]);
      away[i]=v.away[i].render(*sound[i],sr,v.up,(sound[int(p[Donor])]&&patch.layer[int(p[Donor])][Enable]?v.away[int(p[Donor])].last:0));excursion+=away[i]*v.alt[i];
     }
+    if(v.dual){
+     int donor=int(p[Donor]);
+     bed[i]=v.normal[i].render(*sound[i],sr,v.up,sound[donor]&&patch.layer[donor][Enable]?v.normal[donor].last:0);
+     baseMix+=bed[i]*normalWeight[i];
+    }
     lanes[i]=l.render(*sound[i],sr,v.up,(sound[int(p[Donor])]&&patch.layer[int(p[Donor])][Enable]?v.layer[int(p[Donor])].last:0));sum+=lanes[i]*(seek.primed?v.hand[i]:weights[i]);
    }
    if(seek.probing){
     seek.depth=clamp(seek.depth+seek.step);
     float f=drift::smooth(seek.depth);
     sum=sum*(1-f)+excursion*f;
+   }
+   float seekerGain=1,baseGain=0;
+   if(v.dual){
+    double step=1./(sr*std::max(.015f,g[SeekFade]));
+    v.seekMix=std::clamp(v.seekMix+(g[Finder]?step:-step),0.,1.);
+    // A shared oscillator is coherent across both paths. Compensate
+    // only for the power dip of unrelated audio during the crossfade.
+    float dot=2*(baseMix.l*sum.l+baseMix.r*sum.r);
+    float power=baseMix.l*baseMix.l+baseMix.r*baseMix.r+sum.l*sum.l+sum.r*sum.r;
+    v.coherence+=(dot-v.coherence)*(60/sr);
+    v.pathEnergy+=(power-v.pathEnergy)*(60/sr);
+    float f=drift::smooth(float(v.seekMix));
+    float related=clamp(v.coherence/(v.pathEnergy+1.e-10f));
+    float gain=1/std::sqrt(1-2*f*(1-f)*(1-related));
+    baseGain=(1-f)*gain;seekerGain=f*gain;
+    sum=baseMix*baseGain+sum*seekerGain;
    }
    if(!alive&&v.up)v.key=-1;
    if(v.fadeStep>0){
@@ -744,7 +801,9 @@ struct Synth {
     for(int i=0;i<4;i++){
      int j=spectra.partner[i];if(j<0)continue;
      float a=seek.primed?v.hand[i]:weights[i];
-     imprint+=(lanes[j]*(a*(1-f))+away[j]*(v.alt[i]*f))*(drift::smooth(v.fade)/std::max(1.f,divisor[j]));
+     auto source=lanes[j]*(a*(1-f))+away[j]*(v.alt[i]*f);
+     if(v.dual)source=source*seekerGain+bed[j]*(normalWeight[i]*baseGain);
+     imprint+=source*(drift::smooth(v.fade)/std::max(1.f,divisor[j]));
     }
    }
    v.last=sum;mixdown+=sum;

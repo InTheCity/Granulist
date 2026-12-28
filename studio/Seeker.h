@@ -62,8 +62,8 @@ struct Seeker {
   }
   return (best+.5f)/n;
  }
- void update(const float* g,const float* path,const Sample* s,float vel,float dt,float sr,float bpm,bool newVoice,bool mouse){
-  bool enabled=g[Finder]>.5f;
+ void update(const float* g,const float* path,const Sample* s,float vel,float dt,float sr,float bpm,bool newVoice,bool mouse,bool fadingOut=false){
+  bool enabled=g[Finder]>.5f||fadingOut;
   int mode=int(g[SeekMotion]);
   bool returning=enabled&&g[HomeOn]&&!(mouse&&instant);
   advance(g,returning,bpm,newVoice);

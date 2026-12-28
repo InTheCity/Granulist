@@ -14,7 +14,7 @@ static int checkStagedPlugin(juce::File bundle,const juce::MemoryBlock& recipe){
  MemoryBlock blob;AudioProcessor::copyXmlToBinary(hostState,blob);
  constexpr double rate=48000.;
  constexpr int size=256;
- for(auto control:{"Main Mosaic","Main Spectra"}){
+ for(auto control:{"Main Mosaic","Main Spectra","Main Synth voice"}){
   std::unique_ptr<AudioPluginInstance> plugs[2];
   String error;
   for(auto& plug:plugs){
@@ -132,14 +132,23 @@ int main(int argc,char** argv){
  auto away=pointer(1,.42f,.65f,right),far=pointer(3,.56f,.72f,right);
  ui->mouseDown(away);act(64);ui->mouseDrag(far);act(48);
  if(val(ProbeY)<.99f||p->depth.load()<.95f||std::abs(val(FindX)-.76f)>.01){std::cerr<<"Explore failed";return 21;}
- for(int i=0;i<9;i++){
+ p->set(b+VoiceModel,1);ui->detail.onClick();
+ if(!ui->voicing||ui->fields[16].name!="Voice blend")return 65;
+ for(int i=0;i<10;i++){
   if(i==1){
    ui->mouseUp(far);act(140);
    if(p->depth.load()>.001f||val(ProbeOn)>.5f||std::abs(val(FindX)-.76f)>.01){std::cerr<<"Release failed";return 22;}
-   p->set(b+Finder,0);
+   p->set(b+Finder,0);act(64);
+   if(std::abs(p->seekBlend.load()-.51238f)>.008f)return 66;
+   p->set(b+Finder,1);act(32);
+   if(std::abs(p->seekBlend.load()-.75619f)>.008f)return 67;
+   p->set(b+Finder,0);act(160);
+   if(p->seekBlend.load()>.0001f||p->synth.voice[0].dual)return 68;
+   std::cout<<"Passed mid-fade reversal in both directions"<<std::endl;
   }
-  if(i==8)p->set(b+Finder,1);
-  ui->page=i;ui->bind();
+  if(i==8){p->set(b+Finder,1);act(156);}
+  if(i==9){p->set(b+VoiceModel,0);ui->voicing=false;}
+  ui->page=i==9?0:i;ui->bind();
   auto image=ui->createComponentSnapshot(ui->getLocalBounds());
   auto output=dir.getChildFile("Forge-"+juce::String(i)+".png").createOutputStream();
   if(!output||!juce::PNGImageFormat().writeImageToStream(image,*output)){std::cerr<<"Forge check failed at line "<<__LINE__<<" see return code"<<std::endl;return 6;}
@@ -246,6 +255,8 @@ int main(int argc,char** argv){
    wet->set(b+HomeOn,1);editor->updateStrips();
    if(!editor->travelTime.isVisible()||editor->waitTime.getRight()>=editor->travelTime.getX()||
       editor->travelTime.getRight()>=editor->units.getX()||editor->glass.getRight()>=editor->glassStyle.getX())return 48;
+   slide(editor->seekFade,.72f);
+   if(wet->raw[b+SeekFade]->load()<=1)return 69;
    slide(editor->travelTime,.72f);if(wet->raw[b+HomeTravel]->load()<=1)return 49;
   }
   wet->set(b+HomeOn,0);

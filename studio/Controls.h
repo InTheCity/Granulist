@@ -121,6 +121,12 @@ inline std::array<Spec,all> specs(){
  p[ReturnUnit]=Spec("Return timing","Seconds|Beats|Slow x8");
  p[ReturnFire]=Spec("Replay trip",toggle);
  p[TileBypass]=Spec("Bypass Mosaic",toggle);p[GlassBypass]=Spec("Bypass Spectra",toggle);
+ p[SeekFade]=Spec("Seeker fade",.7f,.015f,8);
+ p[VoiceModel]=Spec("Synth voice","Classic|Ensemble|Harmonics|Silk FM");
+ p[VoiceDepth]=Spec("Voice blend",.78f);p[VoiceColour]=Spec("Brilliance",.52f);
+ p[VoiceShape]=Spec("Contour",.46f);p[VoiceDrift]=Spec("Movement",.42f);
+ p[VoiceRate]=Spec("Motion Hz",.17f,.01f,3);
+ p[VoiceWidth]=Spec("Stereo",.78f);p[VoiceBody]=Spec("Foundation",.32f);
  return out;
 }
 }

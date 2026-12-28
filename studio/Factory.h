@@ -137,7 +137,7 @@ inline bool recipeLayer(int k){
  }
 }
 inline bool recipeMaster(int k){
- return k==RecipeGain||(k>=Filter&&k<=Order)||(k>=Knobs&&k<Scenes)||(k>=Insert&&k<=Post)||k==Bloom||k==BloomTime||k==Morph||k==MotionRun||k==BlendXY;
+ return (k>=VoiceModel&&k<=VoiceBody)||k==RecipeGain||(k>=Filter&&k<=Order)||(k>=Knobs&&k<Scenes)||(k>=Insert&&k<=Post)||k==Bloom||k==BloomTime||k==Morph||k==MotionRun||k==BlendXY;
 }
 inline Patch soundDesign(int index,const std::array<Spec,all>& specs){
  const auto& r=factory[std::clamp(index,0,99)];

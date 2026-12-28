@@ -80,6 +80,7 @@ struct Instrument final: AudioProcessor {
  std::atomic<float> trip{-1},tileEnergy{0},glassEnergy{0};
  std::atomic<int> partner{-1};
  std::atomic<bool> tapped{false};
+ std::atomic<float> seekBlend{0},actualProbeX{0},actualProbeY{0};
  std::atomic<float> seekX{0},seekY{0},seekW{0},seekH{1},depth{0};
  void stopMouse(int offset){
   audition=false;previewing=false;tapRemaining=0;
@@ -257,7 +258,7 @@ struct Instrument final: AudioProcessor {
   midi.clear();peak=std::max(top,peak.load()*.9f);
   bool heldKey=false;int count=0;uint64_t latest=0;float mixDepth=0,level=0,progress=-1;int donor=-1;
   for(auto& v:synth.voice)if(v.key>=0){
-   if(!count)for(int i=0;i<4;i++)cursor[i]=v.layer[i].position;
+
    count++;mixDepth=std::max(mixDepth,v.seeker.depth);
    heldKey|=!v.up&&!v.mouse;float strength=0;int selected=-1;
    for(int i=0;i<4;i++){
@@ -268,6 +269,8 @@ struct Instrument final: AudioProcessor {
     level=std::max(level,(lane*v.layer[i].tiles.energy+probe*v.away[i].tiles.energy)*v.layer[i].env);
    }
    if(v.stamp>latest){
+    seekBlend=float(v.seekMix);actualProbeX=v.seeker.probe.x;actualProbeY=v.seeker.probe.y;
+    for(int i=0;i<4;i++)cursor[i]=v.dual?v.normal[i].position:v.layer[i].position;
     latest=v.stamp;auto& a=v.seeker.main;seekX=a.x;seekY=a.y;seekW=a.width;seekH=a.height;
     progress=v.seeker.wasReturn?(v.seeker.atStart?-2.f:v.seeker.progress):-1;
     donor=selected<0?-1:synth.spectra.partner[selected];
@@ -303,6 +306,13 @@ struct Instrument final: AudioProcessor {
     ValueTree param("PARAM");param.setProperty("id",id,nullptr);
     float old=k==TileMode&&prior(Mosaic)>0?3.f:k==GlassMode&&prior(Spectra)>0?2.f:0.f;
     param.setProperty("value",old,nullptr);t.appendChild(param,nullptr);
+   }
+  }
+  for(int k=SeekFade;k<Total;k++){
+   auto id=pid(4*Count+k);
+   if(!t.getChildWithProperty("id",id).isValid()){
+    ValueTree param("PARAM");param.setProperty("id",id,nullptr);
+    param.setProperty("value",schema[4*Count+k].value,nullptr);t.appendChild(param,nullptr);
    }
   }
   lastFire=int(prior(ReturnFire));
@@ -472,6 +482,12 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
  Strip rows[4];
  TextButton tabs[9],store[4],reset,matchAll,autoLoad,hold,balanceButton;
  ComboBox key,styles;
+ Slider seekFade;
+ ComboBox voiceMenu;
+ TextButton detail;
+ bool voicing=false;
+ std::unique_ptr<State::SliderAttachment> fadeLink;
+ std::unique_ptr<State::ComboBoxAttachment> voiceLink;
  TextButton finder,colourPad,homeSwitch,seekEdit;
  ComboBox motionMenu,widthMenu,clickMenu,pairMenu;
  Slider tiles,glass,waitTime,travelTime;
@@ -794,6 +810,8 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
    addAndMakeVisible(box);link=std::make_unique<State::ComboBoxAttachment>(proc.state,pid(base+id),box);
   };
   menu(motionMenu,SeekMotion,motionLink);menu(widthMenu,WidthLaw,widthLink);menu(clickMenu,ClickKeys,clickLink);
+  menu(voiceMenu,VoiceModel,voiceLink);
+  button(detail,"Shape synth",[this]{voicing=!voicing;bind();});
   menu(pairMenu,SpectraPair,pairLink);
   menu(tileStyle,TileMode,tileStyleLink);menu(glassStyle,GlassMode,glassStyleLink);
   menu(units,ReturnUnit,unitsLink);
@@ -821,6 +839,10 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
    }
    slider.setDoubleClickReturnValue(true,schema[base+id].value);slider.updateText();
   };
+  horizontal(seekFade,SeekFade,accents[0],fadeLink,false);
+  seekFade.textFromValueFunction=[](double v){return String(v,v<.1?3:2)+" s";};
+  seekFade.valueFromTextFunction=[](const String& t){return t.getDoubleValue();};
+  seekFade.updateText();seekFade.setTooltip("Time to crossfade in or out of Seeker on sounding notes.");
   horizontal(tiles,Mosaic,accents[1],tileLink,true);
   horizontal(glass,Spectra,accents[3],glassLink,true);
   horizontal(waitTime,HomeHold,Colour(0xffff928b),waitLink,false);
@@ -983,7 +1005,7 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   bool grains=mode==0||mode>=5,partials=mode==1||mode==3||mode==4||mode==5;
   for(int i=0;i<24;i++){
    bool relevant=true;
-   if(page==0&&(i==19||i==20))relevant=grains;
+   if(page==0&&!voicing&&(i==19||i==20))relevant=grains;
    if(page==1&&i>0&&i<8)relevant=grains&&!(mode==7&&i==7);
    if((page==1||page==3)&&i>=8&&i<=15){
     if(i==12||i==13)relevant=partials;
@@ -1000,6 +1022,8 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
    tabs[i].setColour(TextButton::textColourOffId,i==page?ink:mute);
    tabs[i].setColour(TextButton::buttonColourId,i==page?c:panel);
   }
+  detail.setVisible(page==0);voiceMenu.setVisible(page==0);
+  detail.setButtonText(voicing?"Layer controls":"Shape synth");
   colourPad.setVisible(page==6);xySources.setVisible(page==6);rackPage.setVisible(page==5);rackPage.setButtonText(inserts?"Master":"Inserts");
   bandMenu.setVisible(page==3);record.setVisible(page==6);loop.setVisible(page==6);duration.setVisible(page==6);
   reset.setVisible(page==2||page==3);reset.setButtonText(page==2?"Reset path":"Reset mask");
@@ -1018,6 +1042,7 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
    }
    if(page==0&&i>=8)j=b+(i<16?amp[i-8]:padEnd[i-16]);
    if(page==0&&i>=22)j=g+(i==22?Bloom:BloomTime);
+   if(page==0&&voicing&&i>=16)j=i==23?g+Bloom:g+VoiceDepth+i-16;
    if((page==7||page==3)&&i<8)j=b+sourceRow[i];
    if(page==4)j=b+Routes+3*(i%8)+i/8;
    if(page==5&&inserts)j=g+Insert+i;
@@ -1040,6 +1065,7 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   int w=getWidth(),h=getHeight();if(!w||!h)return;
   bank.setBounds(17,53,175,28);previousSound.setBounds(201,53,30,28);patchName.setBounds(235,53,221,28);nextSound.setBounds(460,53,30,28);
   change.setBounds(w-323,53,155,28);
+  seekFade.setBounds(582,53,std::clamp(w-979,120,196),28);
   finder.setBounds(23,93,104,26);homeSwitch.setBounds(134,93,70,26);
   motionMenu.setBounds(211,93,138,26);widthMenu.setBounds(356,93,111,26);
   clickMenu.setBounds(474,93,108,26);seekEdit.setBounds(w-113,93,90,26);
@@ -1075,7 +1101,8 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   capture.setBounds(hx+519,13,88,29);exportTake.setBounds(hx+612,13,79,29);
   for(int i=0;i<9;i++)tabs[i].setBounds(16+(w-32)*i/9,top,(w-32)/9-3,29);
   int y=top+35;
-  balanceButton.setVisible(page==0);balanceButton.setBounds(w-254,y,85,25);
+  balanceButton.setVisible(page==0);balanceButton.setBounds(w-107,y,85,25);
+  voiceMenu.setBounds(w-365,y,126,25);detail.setBounds(w-231,y,116,25);
   for(int i=0;i<4;i++)store[i].setBounds(w-322+76*i,y,72,24);
   xySources.setBounds(416,y,110,24);colourPad.setBounds(532,y,87,24);
   rackPage.setBounds(w-122,y,104,24);
@@ -1180,7 +1207,35 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   auto label=[&](String t,int x,int y,int width,float size,Colour color){
    g.setColour(color);g.setFont(size);g.drawText(t,x,y,width,23,Justification::centredLeft,true);
   };
+  // The soft aperture is clipped to the waveform and sits below all grips.
+  auto playhead=[&](Rectangle<float> box,Rectangle<float> clip,Colour hue,float strength){
+   if(strength<.004f||box.isEmpty())return;
+   Graphics::ScopedSaveState save(g);g.reduceClipRegion(clip.toNearestInt());
+   float x=box.getCentreX(),y=box.getY(),height=box.getHeight();
+   float radius=std::clamp(.4f*box.getWidth(),9.f,33.f);
+   Colour bright=hue.interpolatedWith(white,.55f);
+   ColourGradient light(hue.withAlpha(0.f),x-radius,y,hue.withAlpha(0.f),x+radius,y,false);
+   light.addColour(.37,hue.withAlpha(.16f*strength));
+   light.addColour(.5,bright.withAlpha(.49f*strength));
+   light.addColour(.63,hue.withAlpha(.16f*strength));
+   g.setGradientFill(light);g.fillRect(x-radius,y,radius*2,height);
+   for(int side:{-1,1}){
+    float edge=side<0?y:y+height;
+    Path cap;cap.startNewSubPath(x-7,edge);cap.lineTo(x+7,edge);
+    cap.lineTo(x+2,edge-side*6);cap.lineTo(x-2,edge-side*6);cap.closeSubPath();
+    g.setColour(ink.withAlpha(.9f*strength));g.strokePath(cap,PathStrokeType(2.f));
+    g.setColour(bright.withAlpha(strength));g.fillPath(cap);
+   }
+   g.setColour(ink.withAlpha(.55f*strength));g.fillRoundedRectangle(x-2,y+5,4,height-10,2);
+   g.setColour(bright.withAlpha(strength));g.fillRoundedRectangle(x-.8f,y+4,1.6f,height-8,.8f);
+   float cy=box.getCentreY();
+   g.setColour(ink.withAlpha(strength));g.fillEllipse(x-4.5f,cy-4.5f,9,9);
+   g.setColour(hue.withAlpha(strength));g.drawEllipse(x-4,cy-4,8,8,1.6f);
+   g.setColour(white.withAlpha(strength));g.fillEllipse(x-1.65f,cy-1.65f,3.3f,3.3f);
+  };
   bool seekOn=value(base+Finder)>.5f;
+  const float activeMix=proc.active.load()?clamp(proc.seekBlend.load()):(seekOn?1.f:0.f);
+
   String hint=shown>=0?String(factory[shown].character):String("100 pads   /   Choose a bank");
   g.setColour(Colour(0xff202729));g.fillRoundedRectangle(16.f,88.f,float(w-32),36.f,5.f);
   if(seekOn){
@@ -1210,10 +1265,12 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
    };
    meter(tiles,proc.tileEnergy.load(),accents[1]);meter(glass,proc.glassEnergy.load(),accents[3]);
   }
-  label(hint,502,55,w-(change.isVisible()?898:673),13,mute);
+  label("Seeker fade",501,55,80,13,accents[0]);
+  int hintStart=seekFade.getRight()+12,hintWidth=w-hintStart-(change.isVisible()?397:169);
+  if(hintWidth>142)label(hint,hintStart,55,hintWidth,13,mute);
   if(change.isVisible())label("Handoff",w-388,55,64,13,white);
   label("DRIFT   /   GRANULIST",18,16,203,18,white);
-  label("FORGE",221,16,61,17,accents[1]);label("2.7",285,16,30,12,mute);
+  label("FORGE",221,16,61,17,accents[1]);label("2.8",285,16,30,12,mute);
   label("ROOT",w-734-46,16,43,12,mute);
   g.setColour(line);g.fillRect(w-82,25,64,5);g.setColour(c);g.fillRect(w-82,25,int(64*clamp(proc.peak.load())),5);
   for(int i=0;i<4;i++){
@@ -1253,6 +1310,10 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
     g.setColour(col.withAlpha(enabled&&j>=pw*begin&&j<=pw*(begin+span)?.70f:.14f));
     g.drawVerticalLine(x+j,mid-high,mid+1+high);
    }
+   if(proc.active.load()&&enabled&&activeMix<1){
+    float at=x+proc.cursor[i].load()*(pw-1);
+    playhead({at-29,float(wave.getY()),58.f,float(wave.getHeight())},wave.toFloat(),col,1-activeMix);
+   }
    if(seekOn)continue;
    auto coord=[&](float v){return x+int((pw-1)*(begin+span*clamp(v)));};
    int start=coord(value(b+Pos)),dest=coord(value(b+Pos)+value(b+Depth));
@@ -1267,13 +1328,9 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
     int px=coord(value(base+PinPosition+i));
     g.setColour(col);g.fillRect(px-2,wave.getY(),4,wave.getHeight());g.fillEllipse(float(px-6),float(mid-6),12.f,12.f);
    }
-   if(proc.active.load()&&enabled){
-    int at=x+int(proc.cursor[i].load()*(pw-1));
-    g.setColour(white);g.drawVerticalLine(at,float(wave.getY()),float(wave.getBottom()));
-   }
    if(laneHeight<76){g.setColour(ink.withAlpha(.85f));g.fillRect(x+2,wave.getY(),153,18);label(detect,x+6,wave.getY()-2,148,11,white);}
   }
-  if(seekOn){
+  if(seekOn||activeMix>.001f){
    auto r=rows[0].wave;
    auto regionBox=[&](float x,float y,float width,float height){
     auto bounds=drift::liveRegion(x,width);
@@ -1289,6 +1346,13 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
      label(name,int(box.getX())+7,int(box.getY())-1,int(box.getWidth())-12,11,tint);
     }
    };
+   auto clip=r.getUnion(rows[3].wave).toFloat().expanded(0,4);
+   float away=clamp(proc.depth.load());
+   if(proc.active.load()&&proc.seekW.load()>0){
+    auto actual=regionBox(proc.seekX.load(),proc.seekY.load(),proc.seekW.load(),proc.seekH.load());
+    playhead(actual,clip,Colour(0xff74f1d7),activeMix*(1-.69f*away));
+   }
+   if(seekOn){
    bool home=value(base+HomeOn)>.5f;
    auto box=paintedTarget();
    if(home){
@@ -1316,18 +1380,14 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
    float dots=a.mid-chip*.5f+8;
    for(int k=0;k<2;k++)for(int n=0;n<3;n++)g.fillEllipse(dots+k*4-1,mid-5+n*4,2.f,2.f);
    if(chip>30)label("TARGET",int(dots+10),int(mid-11),55,11,hot==1?ink:amber);
-   if(proc.active.load()&&proc.seekW.load()>0){
-    auto actual=regionBox(proc.seekX.load(),proc.seekY.load(),proc.seekW.load(),proc.seekH.load());
-    g.setColour(white);
-    int mark=int(actual.getCentreX());
-    if(std::abs(mark-a.mid)>chip*.5f)g.drawVerticalLine(mark,actual.getY(),actual.getBottom());
-    else{
-     if(actual.getY()<mid-10)g.drawVerticalLine(mark,actual.getY(),mid-10);
-     if(actual.getBottom()>mid+10)g.drawVerticalLine(mark,mid+10,actual.getBottom());
-    }
+   float amt=std::max(away,value(base+ProbeOn));
+   if(amt>.001f){
+    auto probe=regionBox(value(base+ProbeX),value(base+ProbeY),value(base+ProbeWidth),1);
+    show(probe,Colour(0xffdab6ff),"EXPLORE",amt);
+    if(away>.001f)playhead(regionBox(proc.actualProbeX.load(),proc.actualProbeY.load(),value(base+ProbeWidth),1),
+                           clip,accents[3],away);
    }
-   float amt=std::max(proc.depth.load(),value(base+ProbeOn));
-   if(amt>.001f)show(regionBox(value(base+ProbeX),value(base+ProbeY),value(base+ProbeWidth),1),Colour(0xffdab6ff),"EXPLORE",amt);
+   }
   }
   String hints[]={"Pin and drag to stay in place   /   Right-drag to explore","Grain controls follow the engine. Link adds a second source.","Draw a path and select Draw under Travel or Wave.","Paint partial gain, motion or pitch.","Each column routes a source to a target. Negative depth inverts the effect.","Spectral hold sustains the output. Pin stops a waveform.","","Layer range, velocity and tracking   /   Global voices and expression","Turn on Seeker above the waveforms to play regions."};
   int mode=int(value(slot*Count+Engine));
@@ -1345,6 +1405,13 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   }
   if(value(base+Mosaic)>0&&value(base+TileMode)==3)
    hints[page]="2.6 grains only affects grain engines. Choose Weave to use Mosaic on every source.";
+  if(page==0&&voicing){
+   const char* tips[]={"Choose Ensemble, Harmonics or Silk FM to shape the synth across all four lanes.",
+    "Five oscillators   /   Contour blends saw and pulse. Movement changes detune and pulse width.",
+    "Ten partials   /   Contour moves the emphasis through the recording’s harmonics.",
+    "Two modulators   /   Contour blends ratios 2 and 3. Brilliance sets FM depth."};
+   hints[0]=String(tips[int(value(base+VoiceModel))]);
+  }
   if(seekOn&&(hoverGrip||boxDrag)){
    int id=boxDrag?boxDrag:hoverGrip;
    hints[page]=String(id==1?"Move target":id==4||id==5?"Resize height":"Resize width")+"   /   "+String(value(base+FindWidth)*100,1)+"%   /   "+String(value(base+FindHeight),2)+" lanes   /   Wheel adjusts width";
@@ -1354,7 +1421,7 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
    String title="Source "+String(slot+1);
    {const ScopedLock guard(proc.getCallbackLock());if(proc.paths[slot].isNotEmpty())title=File(proc.paths[slot]).getFileNameWithoutExtension();}
    label(page==5?"MASTER":page==8?"SEEKER":title,20,top+36,163,13,c);
-   label(status.isEmpty()?hints[page]:status,190,top+36,w-(page==3?614:page==2?490:page==0?464:380),13,mute);
+   label(status.isEmpty()?hints[page]:status,190,top+36,w-(page==3?614:page==2?490:page==0?570:380),13,mute);
   }
   for(int j=int(graph());j<3;j++){g.setColour(panel);g.fillRoundedRectangle(17.f,float(top+67+j*rh),float(w-34),float(rh-4),6);}
   if(!graph())return;

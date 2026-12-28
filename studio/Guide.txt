@@ -1,11 +1,48 @@
 DRIFT GRANULIST  /  FORGE
-2.7.0 beta | Windows x64 VST3 instrument
+2.8.0 beta | Windows x64 VST3 instrument
 
 INSTALL
 Copy the entire Drift Granulist Forge.vst3 directory to
 C:\Program Files\Common Files\VST3 and rescan your plug-ins. Load Forge
 as an instrument on a MIDI track. It has a separate plug-in ID from both
 Granulist and the Studio prototype. Keep those installed for previous projects.
+
+NEW IN 2.8
+
+SEEKER FADE
+Play a chord or use Hold. Set Seeker fade above the waves to 1.6 s and
+toggle Seeker. The regular four-layer sound and the moving window overlap
+while the blend changes, without restarting the envelope or reverb. Click
+again during a fade to reverse it. New notes use the selected mode right
+away. The slider spans 15 milliseconds to 8 seconds. Double-click for
+0.7 seconds. Wait and Travel still control the separate Start journey.
+A mouse audition releases when Seeker is switched off. Use Hold or MIDI
+for continuous transitions. Fades temporarily render two sets of readers,
+so try four voices first when also using Explore.
+
+The mint cursor shows the main window. The violet cursor follows the actual
+Explore position, including its glide. The lane-coloured cursors show the
+individual readers with Seeker off. The markers also fade during a switch.
+The orange target grips, mouse buttons and scroll gestures are unchanged.
+
+SYNTH VOICES
+On Pad choose a voice beside Shape synth. This changes the oscillator
+side of all four layers. Raise the Synth slider on a recording to hear
+more of it. Classic keeps the original oscillators and sample wavetable.
+New voices start with a 78% blend so some of that sound stays present.
+Choose Shape synth to edit the bottom row. Layer controls takes you back.
+These settings are saved with custom .forge files and in the DAW session.
+The 100 factory sounds load in Classic. Try a voice after choosing a pad.
+
+Ensemble uses five detuned oscillators. Contour moves from saw to pulse.
+Harmonics follows the recording's first ten harmonic levels. Contour
+moves the emphasis up the spectrum. Try travelling across a vocal.
+Silk FM uses two modulators at two and three times the fundamental.
+Contour balances them. The brighter attack gradually settles on held notes.
+Brilliance changes the upper register. Movement and Motion Hz shape the
+slow variation. Stereo adjusts side level and Foundation adds a low octave.
+For a wide pad try Ensemble, Movement 0.55 and Motion Hz 0.12.
+For a glassy pad try Silk FM, Brilliance 0.6 and Foundation 0.18.
 
 MOSAIC AND SPECTRA
 
