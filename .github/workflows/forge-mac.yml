@@ -27,7 +27,7 @@ jobs:
           retention-days: 1
   mac:
     needs: source
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 50
     steps:
       - uses: actions/download-artifact@v6
@@ -67,7 +67,7 @@ jobs:
           ctest --test-dir build -R studio_audio --output-on-failure
           mkdir -p "$HOME/Library/Audio/Plug-Ins/Components"
           ditto "stage/Drift Granulist Forge.component" "$HOME/Library/Audio/Plug-Ins/Components/Drift Granulist Forge.component"
-          killall -9 AudioComponentRegistrar || true
+          killall AudioComponentRegistrar || true
           sleep 3
           auval -v aumu DgFg Drft
       - name: Check VST3 automation, state and editor
