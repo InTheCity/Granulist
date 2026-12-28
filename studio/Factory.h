@@ -343,9 +343,246 @@ inline bool recipeLayer(int k){
  }
 }
 inline bool recipeMaster(int k){
- return (k>=VoiceModel&&k<=VoiceBody)||k==RecipeGain||(k>=Filter&&k<=Order)||(k>=Knobs&&k<Scenes)||(k>=Insert&&k<=Post)||k==Bloom||k==BloomTime||k==Morph||k==MotionRun||k==BlendXY;
+ return (k>=Living&&k<Total)||(k>=VoiceModel&&k<=VoiceBody)||k==RecipeGain||(k>=Filter&&k<=Order)||(k>=Knobs&&k<Scenes)||(k>=Insert&&k<=Post)||k==Bloom||k==BloomTime||k==Morph||k==MotionRun||k==BlendXY;
 }
-inline Patch soundDesign(int index,const std::array<Spec,all>& specs){
+// Each row scores the four sources independently. The last field is the
+// preferred playing style. The first 100 and second 100 keep their 3.0 layers.
+struct Arrangement31 {const char* voices;int feel;};
+inline constexpr Arrangement31 arrangement[]={
+  {"5297",1}, // 1  Amber Linen
+  {"A965",1}, // 2  Cedar Loft
+  {"845A",1}, // 3  Butter Lamp
+  {"9750",0}, // 4  Soft Focus
+  {"6527",1}, // 5  Golden Seam
+  {"758A",1}, // 6  Honeycomb
+  {"9645",1}, // 7  Felt and Wire
+  {"9573",1}, // 8  Oat Silk
+  {"5378",1}, // 9  Apricot Sky
+  {"4695",0}, // 10  Firelight
+  {"6743",1}, // 11  Quartz Garden
+  {"7568",1}, // 12  Silver Thread
+  {"5397",0}, // 13  Snowblind
+  {"4687",3}, // 14  Cut Crystal
+  {"475A",1}, // 15  Prism Rain
+  {"7563",0}, // 16  Polar Halo
+  {"864A",1}, // 17  Opal Stair
+  {"6379",0}, // 18  Ice Chapel
+  {"4783",1}, // 19  Dichroic
+  {"6593",1}, // 20  First Light
+  {"9735",0}, // 21  Chapel Air
+  {"3679",1}, // 22  Lung Glass
+  {"7369",1}, // 23  Cantor
+  {"9573",0}, // 24  Hushed Gallery
+  {"5927",1}, // 25  Velour Voices
+  {"7389",1}, // 26  Open Mouth
+  {"9793",0}, // 27  Exhale
+  {"375A",1}, // 28  Harmonic Union
+  {"9753",1}, // 29  Folding Choir
+  {"6795",0}, // 30  Vespers
+  {"6952",1}, // 31  Cello Smoke
+  {"7536",1}, // 32  High Gallery
+  {"2957",1}, // 33  Muted Section
+  {"9672",3}, // 34  Rosin
+  {"5A69",0}, // 35  Nocturne
+  {"5253",1}, // 36  Wide Screen
+  {"7693",1}, // 37  Harmonic Bow
+  {"8527",1}, // 38  Tremolo Hall
+  {"6297",0}, // 39  Lower Balcony
+  {"2569",0}, // 40  Final Reel
+  {"A875",0}, // 41  Gravity Well
+  {"6785",0}, // 42  Basalt
+  {"975A",0}, // 43  Submerged
+  {"857A",1}, // 44  Black Current
+  {"7A69",0}, // 45  Ash Planet
+  {"6895",2}, // 46  Underpass
+  {"4765",1}, // 47  Iron Tide
+  {"A978",0}, // 48  Dark Matter
+  {"8254",0}, // 49  Slow Engines
+  {"5679",0}, // 50  Event Horizon
+  {"2A97",1}, // 51  Cassette Sun
+  {"57A8",3}, // 52  Splice Garden
+  {"8297",1}, // 53  Old Cinema
+  {"85A7",0}, // 54  Half Speed
+  {"7593",1}, // 55  Ribbon Choir
+  {"A798",2}, // 56  Rewind
+  {"9587",3}, // 57  Paper Hiss
+  {"8259",1}, // 58  Deck Drift
+  {"5379",0}, // 59  Faded Photograph
+  {"8A52",1}, // 60  Capstan
+  {"6497",3}, // 61  Fireflies
+  {"9765",1}, // 62  Lichen
+  {"A567",1}, // 63  Stardust
+  {"689A",3}, // 64  Pebble Beach
+  {"97A3",1}, // 65  Pollen
+  {"4657",2}, // 66  Meteor Trail
+  {"847A",1}, // 67  Static Orchard
+  {"79A5",0}, // 68  Black Sand
+  {"6948",1}, // 69  Shore Birds
+  {"9537",0}, // 70  Falling Snow
+  {"5789",1}, // 71  Ebb and Flow
+  {"8A76",3}, // 72  Ripples
+  {"6753",0}, // 73  Shelf Ice
+  {"978A",1}, // 74  Kelp Forest
+  {"5849",1}, // 75  White Water
+  {"3879",0}, // 76  Neap Tide
+  {"A759",1}, // 77  Flood Plain
+  {"6A79",1}, // 78  Diving Bell
+  {"8576",1}, // 79  Crossing Wakes
+  {"9A58",0}, // 80  Night Ferry
+  {"8A57",3}, // 81  Soft Division
+  {"4A86",4}, // 82  Odd Hours
+  {"67A8",1}, // 83  Pendulum
+  {"A458",3}, // 84  Neon Rain
+  {"78A5",1}, // 85  Clock Drift
+  {"82A9",2}, // 86  Slow Relay
+  {"A687",4}, // 87  Pinwheel
+  {"764A",3}, // 88  Under Glass
+  {"9A80",0}, // 89  Machines Asleep
+  {"86A4",5}, // 90  Shutter
+  {"5937",0}, // 91  Blue Hour
+  {"7562",0}, // 92  Afterglow
+  {"A789",0}, // 93  Desert Radio
+  {"76A3",0}, // 94  Permafrost
+  {"795A",0}, // 95  Beyond the Pines
+  {"9754",0}, // 96  Violet Drift
+  {"6A57",0}, // 97  Monument
+  {"5649",0}, // 98  Solar Wind
+  {"9768",0}, // 99  Quiet Earth
+  {"A539",0}, // 100  Last Light
+  {"5792",1}, // 101  Sunlit Veil
+  {"A829",1}, // 102  Mulberry
+  {"7369",1}, // 103  Porcelain Air
+  {"5285",1}, // 104  Satin Tide
+  {"4A79",1}, // 105  Nectar Glow
+  {"9572",0}, // 106  Soft Focus Lake
+  {"376A",1}, // 107  Peach Glass
+  {"825A",1}, // 108  Milkweed
+  {"6597",0}, // 109  The Long Room
+  {"4563",1}, // 110  Daybreak
+  {"A674",1}, // 111  Crystal Rain
+  {"64A3",1}, // 112  Lightwell
+  {"7368",0}, // 113  Thin Ice
+  {"A487",1}, // 114  Quartz Lace
+  {"6A97",3}, // 115  Blue Vessel
+  {"376A",1}, // 116  Raindrop Lens
+  {"2586",1}, // 117  Lustre
+  {"4765",0}, // 118  Moon Dial
+  {"7369",1}, // 119  Iridescent
+  {"A478",1}, // 120  Clear Hours
+  {"9375",1}, // 121  Open Air
+  {"7953",0}, // 122  Murmuration
+  {"5972",1}, // 123  Honey Choir
+  {"3679",1}, // 124  Oriel
+  {"9783",0}, // 125  Quiet Mouths
+  {"4973",1}, // 126  Solace
+  {"6375",0}, // 127  Glass Chapel
+  {"9582",1}, // 128  Hushed Hall
+  {"7963",1}, // 129  Breath Marks
+  {"6735",0}, // 130  Evening Mass
+  {"2659",3}, // 131  Bow Pressure
+  {"5276",1}, // 132  Amber Quartet
+  {"3967",1}, // 133  Spun Silver
+  {"5A79",1}, // 134  Viola Mist
+  {"2576",1}, // 135  Small Orchestra
+  {"9865",3}, // 136  Paper Bow
+  {"79A6",1}, // 137  Understudy
+  {"52A8",1}, // 138  Red Curtain
+  {"6479",1}, // 139  Silken Wire
+  {"7625",0}, // 140  After the Hall
+  {"487A",1}, // 141  Salt Mirror
+  {"7538",1}, // 142  Two Rivers
+  {"9852",1}, // 143  Drift Net
+  {"A957",0}, // 144  Low Tide
+  {"6793",3}, // 145  Foam Light
+  {"6A84",1}, // 146  Rain Basin
+  {"5287",1}, // 147  Sea Fan
+  {"37A9",1}, // 148  Undertow
+  {"4756",1}, // 149  Falling Sun
+  {"5728",0}, // 150  Open Channel
+  {"8527",1}, // 151  Ribbon Loop
+  {"279A",1}, // 152  Faded Print
+  {"A967",3}, // 153  Dust Projector
+  {"7395",0}, // 154  Yesterday Blue
+  {"285A",1}, // 155  Soft Relay
+  {"8597",0}, // 156  Dusty Reels
+  {"7938",1}, // 157  Slide Film
+  {"49A7",0}, // 158  Faint Signal
+  {"6527",1}, // 159  Cinema Foyer
+  {"3759",0}, // 160  Last Summer
+  {"8675",0}, // 161  Basalt Column
+  {"A769",0}, // 162  Mantle
+  {"4A78",0}, // 163  Core Shadow
+  {"2856",0}, // 164  Iron Root
+  {"7968",0}, // 165  Buried River
+  {"5A78",0}, // 166  Fault Plane
+  {"AA97",0}, // 167  Oil Black
+  {"6379",0}, // 168  Stone Choir
+  {"975A",0}, // 169  Tectonic
+  {"478A",0}, // 170  Ember Core
+  {"3795",0}, // 171  Cirrus Veil
+  {"A456",0}, // 172  Slow Comet
+  {"5379",0}, // 173  White Distance
+  {"7638",0}, // 174  Above Snow
+  {"4A69",0}, // 175  Sky Lantern
+  {"3786",0}, // 176  Cold Corona
+  {"2598",0}, // 177  Air Current
+  {"649A",0}, // 178  Halo Dust
+  {"7365",0}, // 179  Zenith
+  {"5A29",0}, // 180  Night Flight
+  {"6A47",0}, // 181  Singing Bowl
+  {"7689",0}, // 182  Copper Veins
+  {"46A3",0}, // 183  Temple Wire
+  {"A679",0}, // 184  Distant Gong
+  {"3768",0}, // 185  Mercury Pool
+  {"6A48",0}, // 186  Glass Pendulum
+  {"265A",0}, // 187  Brass Rail
+  {"A487",0}, // 188  Blue Steel
+  {"367A",0}, // 189  Resonant Arch
+  {"649A",0}, // 190  Last Bell
+  {"529A",0}, // 191  Hour Blue
+  {"7935",0}, // 192  Twilight Field
+  {"A495",0}, // 193  Night Orchard
+  {"8527",0}, // 194  Tidal Lock
+  {"3567",0}, // 195  Dusk Bloom
+  {"47A9",0}, // 196  Deep Window
+  {"9257",0}, // 197  Still Forest
+  {"6453",0}, // 198  Lunar Haze
+  {"3A97",0}, // 199  After Midnight
+  {"5792",0}, // 200  Until Morning
+};
+static_assert(sizeof(arrangement)/sizeof(Arrangement31)==soundCount);
+inline int arrangementVoice(int index,int lane){
+ char ch=arrangement[index].voices[lane];return ch=='A'?10:ch-'0';
+}
+inline float handoffFor(int index){
+ const auto& r=factory[index];
+ return arrangement[index].feel==2?.23f:clamp(.22f+.0048f*r.release+.005f*r.attack,.27f,1.12f);
+}
+inline void orchestrate(Patch& out,int index){
+ const auto& r=factory[index];auto g=out.main;
+ float warmth=.01f*r.colour;
+ bool drone=arrangement[index].feel==0;
+ g[Living]=clamp(.19f+.005f*r.bloom+.007f*r.unison+(drone?.12f:0.f),.24f,.91f);
+ g[LifeTime]=clamp(r.seconds*(drone?1.43f:1.05f)+.21f*r.release,12.f,204.f);
+ constexpr float ratios[]={.5f,1,1.5f,2,2.5f,3,4,1.005f,2.01f,3.5f};
+ for(int i=0;i<4;i++){
+  int model=arrangementVoice(index,i);
+  auto v=g+LocalStart+i*LocalCount;
+  float bias=std::array<float,4>{-.09f,.03f,.16f,-.015f}[i];
+  float contour=.01f*((r.position+19*i+2*r.unison+r.spray)%91+4);
+  float activity=.14f+.0085f*((r.reverse+11*i+2*r.unison+r.bloom)%86);
+  v[LocalVoice]=float(model);
+  v[LocalBlend]=clamp(.73f+.17f*activity+.06f*(model==7)+.04f*(i==0));
+  v[LocalTone]=clamp(warmth+bias+.08f*(model==9)-.09f*(model==10),.09f,.96f);
+  v[LocalShape]=model==6?.08f+.8f*contour:model==7?.08f+.82f*warmth:contour;
+  v[LocalMotion]=clamp(activity*(drone?.74f:1.f)+.065f);
+  v[LocalWidth]=clamp(.46f+.15f*i+.006f*r.unison-(i==0&&drone?.28f:0));
+  v[LocalAlgo]=float((r.position+i+r.unison)%4);
+  v[LocalRatio]=ratios[(r.density+r.unison+i*3)%10];
+  v[LocalFeedback]=clamp(.08f+.54f*activity+.22f*warmth);
+ }
+}
+inline Patch soundDesign(int index,const std::array<Spec,all>& specs,bool enhanced=false){
  index=std::clamp(index,0,soundCount-1);
  const auto& r=factory[index];
  Patch out{};
@@ -425,6 +662,7 @@ inline Patch soundDesign(int index,const std::array<Spec,all>& specs){
  case 9:g[Shimmer]=.17f;g[Diffusion]=.38f;g[Chorus]=.18f;break;
  }
  static constexpr float trim[100]={0.864f,0.896f,0.944f,0.800f,0.870f,0.922f,0.802f,0.916f,0.968f,0.838f,0.926f,0.831f,0.818f,0.999f,0.909f,0.938f,0.976f,0.847f,0.867f,0.929f,1.263f,1.177f,1.359f,1.164f,1.109f,1.265f,1.047f,1.197f,1.054f,1.370f,1.036f,1.055f,1.139f,0.847f,0.965f,0.917f,1.065f,0.975f,0.976f,1.048f,1.016f,0.941f,1.013f,0.911f,0.874f,0.894f,0.893f,0.949f,0.800f,1.011f,1.086f,1.107f,1.294f,1.347f,1.133f,1.020f,1.032f,1.246f,1.217f,1.103f,0.961f,0.989f,0.800f,1.059f,0.936f,0.935f,0.913f,0.916f,0.933f,0.883f,0.842f,1.021f,0.919f,0.976f,0.800f,1.024f,1.089f,0.999f,0.977f,0.951f,0.913f,1.046f,0.884f,0.949f,0.907f,1.066f,0.801f,1.016f,0.935f,0.922f,1.210f,1.018f,1.069f,0.989f,1.125f,0.832f,1.275f,0.936f,1.338f,0.812f};
+ if(enhanced)orchestrate(out,index);
  if(index<100){g[RecipeGain]=trim[index];return out;}
  const int k=index-100,f=k/10,j=k%10;
  bool drone=f>=6;

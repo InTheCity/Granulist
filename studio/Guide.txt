@@ -1,5 +1,5 @@
 DRIFT GRANULIST  /  FORGE
-3.0.0 beta | Windows x64 VST3 instrument
+3.1.0 beta | Windows x64 VST3 instrument
 
 INSTALL
 Copy the entire Drift Granulist Forge.vst3 directory to
@@ -7,11 +7,90 @@ C:\Program Files\Common Files\VST3 and rescan your plug-ins. Load Forge
 as an instrument on a MIDI track. It has a separate plug-in ID from both
 Granulist and the Studio prototype. Keep those installed for previous projects.
 
-NEW IN 3.0    /    200 FACTORY SOUNDS
+FORGE 3.1   /   PLAYING THE INSTRUMENT
 
-Click Browse 200 above the waveforms. The browser opens on New 100.
+Load one to four recordings. Select 111 Crystal Rain, sustain a note and
+open VOICES. The four rows line up by colour with the four waveforms.
+Try 125 Quiet Mouths or 199 After Midnight for a softer beginning.
+The 200 recipes are settings for your material. They contain no recordings.
+
+ORIGINAL AND ENHANCED
+
+Click Enhanced next to Browse 200 to hear Original. Click again to return.
+The switch bypasses independent synth assignments and Living. Your edits
+stay available. Select Style locked to compare editions with the same
+articulation. Original preserves the 3.0 sound for the same settings,
+sources, play style and notes. Scrub controls are separate.
+
+New instances use Enhanced and Follow preset. Restoring an older project
+selects Original, Style locked and Direct scrubbing. For an older factory
+selection we also prepare its four new voices behind the bypass. Custom
+3.0 recipes start with Main in each lane. Save as a new file to keep
+3.1 changes and retain the old recipe for previous versions.
+
+FOLLOW PRESET
+
+Every factory sound has a recommended play style and handoff time.
+Follow preset recalls them on selection. Click it for Style locked to keep
+your own choice. Click again to apply the current factory recommendation.
+Hold, pedal, Seeker, lane levels, pins, tuning and trim remain independent.
+Saving a .forge recipe stores style, handoff, edition, Living and the lane
+controls. Style locked also applies when opening a custom recipe.
+Press a fresh key to hear the new attack. See PLAY STYLE below.
+
+SCRUB GLIDE AND JUMP FADE
+
+With Seeker off, hold a note and right-drag any lane. Glide follows the
+pointer with the same response as the manual Seeker window. The default
+120 ms sets the time to cover about 63 percent of a continuous change.
+Try 30 ms for precision or 350 ms for longer sweeps. Type 1.5 s for a
+very slow glide. Bare numbers are milliseconds. Zero selects Direct and
+bypasses jump protection. Pin drags also follow these settings.
+
+Jump fade overlaps the two readers on distant clicks and on release. It
+starts at 85 ms and can be set between 8 and 600 ms. During that short
+handover the newest destination waits for the previous overlap to finish.
+The note, filter and effects continue. A right-drag leaves the programmed
+start and end points alone. Release returns to the motion or pin. Use
+REC LIVE to capture audio, MIDI and the control log. These settings and
+the touch positions are available as host automation parameters.
+
+VOICES
+
+The Synth fader beside each waveform controls how much of its sound comes
+from synthesis. At zero you hear that lane's sample engine, which can also
+be a wavetable. Blend inside VOICES mixes the selected voice with Classic
+on the synth side. Tone, shape, motion and width act on that lane alone.
+Choose Main to use the Pad voice and its shared controls. All to Main
+sets all four assignments to Main. Choose Classic to keep just the
+original oscillator for that lane. The other choices are independent.
+
+Cloud          Eleven oscillators with individual drift and stereo positions.
+               Open Detune gradually to get slow beating or broad strings.
+Resonance      A bank of ten ringing modes excited by noise and impulses.
+               Stretch moves from bowed strings toward metal plates.
+Spectral DNA   Sixteen partials from the recording's current analysis frame.
+               Free pitch lets the peaks move away from exact harmonics.
+Phase          Two cycles with independently moving phase bends. Raise
+               Bend to change a soft body into a nasal, reedy tone.
+Organic        Filtered turbulent air and voiced excitation. Vowel moves
+               through three formant regions. Tone raises breath content.
+Deep FM        Four operators with Cascade, Parallel, Split and Folded
+               routing. Try ratios 0.5, 1.5, 2 and 3.5. Tone sets depth.
+               Feedback adds edge. Use low amounts for long drones.
+
+Living adds gentle independent changes in pitch, spectral colour, unison
+and stereo placement. Cycle sets an 8 to 240 second reference period.
+The secondary cycles run at different rates. Motion Hz sets the faster
+movement. Choose Living zero for steady sustained sounds. Enhanced
+synthesis, overlapping readers and Explore can add CPU load. Try four
+voices before layering long tails in a busy project.
+
+THE BROWSER   /   200 FACTORY SOUNDS
+
+Click Browse 200 above the waveforms. The browser opens on 101 - 200.
 Select All 200 to include the original collection. Use the second filter
-to compare Ensemble, Harmonics and Silk FM. Search by number, name,
+to find a voice in any lane. Search by number, name,
 family or sound description. Click to load, double-click to return to
 editing. Press Enter in search to load the first visible result. The
 arrows inside Browse page by ten. The top arrows step through all 200.
@@ -19,7 +98,7 @@ Click a star to mark a factory recipe in this project. Favourites filters
 the current results. Choose All 200 and All voices to see every star.
 Save a .forge file to preserve edits. A star remembers the factory slot.
 
-001-100   Original collection, with Classic synthesis
+001-100   First collection, Classic in Original mode
 101-110   Sunlit silk       Warm, airy ensembles
 111-120   Prism pads        Bells, glass and prismatic overtones
 121-130   Vowel clouds      Breathy harmonic choirs
@@ -36,8 +115,7 @@ try 161 Basalt Column, 181 Singing Bowl and 200 Until Morning. Load recordings
 first. Hold a note through the initial swell and use the mod wheel to
 bring out colour or pressure for spread. On Pad choose Shape synth to
 adjust motion, width or brightness. For a clean comparison, release and
-replay the same note after each selection. Seeker, Hold, playback style
-and your source levels stay under your control.
+replay the same note after each selection. Seeker, Hold and your source levels stay under your control.
 
 PERFORMANCE
 
@@ -64,7 +142,7 @@ more of it. Classic keeps the original oscillators and sample wavetable.
 New voices start with a 78% blend so some of that sound stays present.
 Choose Shape synth to edit the bottom row. Layer controls takes you back.
 These settings are saved with custom .forge files and in the DAW session.
-The first 100 factory sounds load in Classic. Try a voice after choosing a pad.
+In Original, the first 100 sounds load in Classic. Try a voice after choosing a pad.
 
 Ensemble uses five detuned oscillators. Contour moves from saw to pulse.
 Harmonics follows the recording's first ten harmonic levels. Contour

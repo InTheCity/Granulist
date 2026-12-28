@@ -87,6 +87,25 @@ int main(){
   g[Finder]=0;g[VoiceModel]=0;s.off(60,1);render(5*48000);check(voice.key<0);
   std::cout<<"Passed Seeker reversals and all voice models on a held note"<<std::endl;
  }
+ {
+  auto original=s.patch;auto g=s.patch.main;
+  s.panic();s.patch.layer[0][Solo]=1;s.patch.layer[0][Hybrid]=1;
+  g[Enhanced]=1;g[Living]=.74f;g[Finder]=0;g[HomeOn]=0;s.on(62,1,.88f);
+  for(int id=1;id<=10;id++){
+   g[LocalStart]=float(id);check(render(36000)>.00001);
+   check(s.voice[0].key==62);
+  }
+  for(int j=0;j<4;j++){g[LocalStart+LocalAlgo]=float(j);check(render(22000)>.00001);}
+  s.patch.layer[0][Hybrid]=0;s.patch.layer[0][Engine]=2;
+  auto& r=s.voice[0].scrub[0];g[ScrubGlide]=.12f;g[ScrubFade]=.085f;
+  s.explore[0]=.2f;render(6000);check(std::abs(r.x-.2f)<.01f);
+  s.explore[0]=.3f;render(5760);check(r.x>.255f&&r.x<.27f);
+  s.explore[0]=.91f;render(512);check(r.remaining>.8f&&r.x>.89f);
+  s.explore[0]=-1;render(11000);check(r.x<0&&r.remaining==0);
+  g[ScrubGlide]=0;s.explore[0]=.23f;render(64);check(r.x==.23f);
+  s.explore[0]=-1;s.patch=original;s.panic();
+  std::cout<<"Ten lane models, four FM paths, glide, jump, rapid release and Direct passed"<<std::endl;
+ }
  for(int cap:{4,8,16,32}){
   s.panic();s.patch.main[Voices]=float(cap);
   for(int i=0;i<cap;i++)s.on(48+i,i%16+1,.7f);

@@ -7,12 +7,13 @@ struct PadVoice {
  float wanted[5]{},harmonics[10]{},levels[10]{},filterL=0,filterR=0;
  float ease=0,slew=0;
  bool ready=false,running=false;
- void control(const Frame& frame,const float* g,const float* p,const PadOscillator& pad,float sr){
-  int model=int(g[VoiceModel]);
+ void control(const Frame& frame,const float* g,const float* p,const PadOscillator& pad,float sr,const float* local){
+  int id=local?int(local[LocalVoice]):0;
+  int model=id==0?int(g[VoiceModel]):id<=4?id-1:0;
   if(!model&&!running)return;
-  for(int i=0;i<3;i++)target[i]=model==i+1?clamp(g[VoiceDepth]):0;
-  wanted[0]=g[VoiceColour];wanted[1]=g[VoiceShape];wanted[2]=g[VoiceDrift];
-  wanted[3]=g[VoiceWidth];wanted[4]=g[VoiceBody];
+  for(int i=0;i<3;i++)target[i]=model==i+1?clamp((id?local[LocalBlend]:g[VoiceDepth])):0;
+  wanted[0]=(id?local[LocalTone]:g[VoiceColour]);wanted[1]=(id?local[LocalShape]:g[VoiceShape]);wanted[2]=(id?local[LocalMotion]:g[VoiceDrift]);
+  wanted[3]=(id?local[LocalWidth]:g[VoiceWidth]);wanted[4]=g[VoiceBody];
   ease=1-std::exp(-1/(.021f*sr));slew=1-std::exp(-1/(.012f*sr));
   if(!ready){
    lfo=pad.driftPhase;outer[0]=frac(pad.phase[0]+.19f);outer[1]=frac(pad.phase[1]+.37f);

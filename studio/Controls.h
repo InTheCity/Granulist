@@ -127,6 +127,20 @@ inline std::array<Spec,all> specs(){
  p[VoiceShape]=Spec("Contour",.46f);p[VoiceDrift]=Spec("Movement",.42f);
  p[VoiceRate]=Spec("Motion Hz",.17f,.01f,3);
  p[VoiceWidth]=Spec("Stereo",.78f);p[VoiceBody]=Spec("Foundation",.32f);
+ p[ScrubGlide]=Spec("Scrub glide",.12f,0,5);
+ p[ScrubFade]=Spec("Jump fade",.085f,.008f,.6f);
+ p[MatchStyle]=Spec("Play style recall","Lock style|Follow preset",1);
+ p[Enhanced]=Spec("Voicing edition","Original|Enhanced",1);
+ p[Living]=Spec("Living",0.f);p[LifeTime]=Spec("Life cycle",57.f,8.f,240.f);
+ for(int lane=0;lane<4;lane++){
+  auto v=p+LocalStart+lane*LocalCount;auto id="Lane "+std::to_string(lane+1)+" ";
+  v[LocalVoice]=Spec(id+"voice","Main|Classic|Ensemble|Harmonics|Silk FM|Cloud|Resonance|Spectral DNA|Phase|Organic|Deep FM");
+  v[LocalBlend]=Spec(id+"blend",.86f);v[LocalTone]=Spec(id+"tone",.5f);
+  v[LocalShape]=Spec(id+"shape",.46f);v[LocalMotion]=Spec(id+"motion",.44f);
+  v[LocalWidth]=Spec(id+"width",.74f);v[LocalRatio]=Spec(id+"FM ratio",2,.25f,8);
+  v[LocalAlgo]=Spec(id+"FM path","Cascade|Parallel|Split|Folded",0);
+  v[LocalFeedback]=Spec(id+"feedback",.21f);
+ }
  return out;
 }
 }

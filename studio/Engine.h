@@ -88,6 +88,7 @@ enum Param {
  Lfo,Wave,Sync,Pulses,Steps,Chance,Chaos,Phase,
  Routes,Curve=Routes+24,Mask=Curve+points,BandRate=Mask+bands,BandPitch=BandRate+bands,Hybrid=BandPitch+bands,OscType,Unison,Air,Drift,Swirl,Oct,TableMix,Original,SourceError,Solo,Count
 };
+enum LaneVoiceParam { LocalVoice, LocalBlend, LocalTone, LocalShape, LocalMotion, LocalWidth, LocalRatio, LocalAlgo, LocalFeedback, LocalCount };
 enum Master {
  Volume,Voices,Glide,Bend,Wheel,Cents,Pressure,Slide,
  Filter,Cutoff,Q,Drive,Fold,Crush,Comb,Feedback,
@@ -99,7 +100,8 @@ enum Master {
  SeekMotion,SeekSeconds,SeekRange,SeekGlide,HomeOn,HomeX,HomeY,HomeWidth,HomeHold,HomeTravel,HomeEdge,SeekMix,
  WidthLaw,WidthAmount,WidthSpeed,ClickKeys,ProbeWidth,ProbeEnter,ProbeExit,SeekBright,
  SeekSync,ProbeOn,ProbeX,ProbeY,MouseGate,Mosaic,Spectra,SpectraPair,TileMode,GlassMode,ReturnUnit,ReturnFire,TileBypass,GlassBypass,SeekFade,
- VoiceModel,VoiceDepth,VoiceColour,VoiceShape,VoiceDrift,VoiceRate,VoiceWidth,VoiceBody,Total
+ VoiceModel,VoiceDepth,VoiceColour,VoiceShape,VoiceDrift,VoiceRate,VoiceWidth,VoiceBody,
+ ScrubGlide,ScrubFade,MatchStyle,Enhanced,Living,LifeTime,LocalStart,Total=LocalStart+4*LocalCount
 };
 #include "Seeker.h"
 struct Patch {float layer[4][Count]{},main[Total]{};};
@@ -173,10 +175,12 @@ struct PadOscillator {
 };
 #include "Textures.h"
 #include "Voicing.h"
+#include "Voices31.h"
 struct Layer {
  MosaicCloud tiles;
  PadOscillator pad;
  PadVoice timbre;
+ LaneSynth local;
  drift::RNG oscillatorRng;
  Grain grains[24];
  float scanPos[bands]{},smoothInc[bands]{};
@@ -209,7 +213,7 @@ struct Layer {
  int frame=0,mode=-1;
  drift::RNG rng;
  void control(const Sound& s,const Sound* donor,const float* config,const float* global,const float* macros,
-              Expression e,float note,float vel,float sr,float bpm,float dt,float explore,int chord,const SeekWindow* region=nullptr){
+              Expression e,float note,float vel,float sr,float bpm,float dt,float explore,int chord,const SeekWindow* region=nullptr,int lane=0,bool snap=false){
   std::copy_n(config,Count,p);mosaic=global[TileBypass]?0:global[Mosaic];tiles.style=int(global[TileMode]);
   p[Atk]=std::min(attackLimit,p[Atk]);p[Dec]=std::min(decayLimit,p[Dec]);p[Sus]=std::min(sustainLimit,p[Sus]);
   if(global[ColourXY]){
@@ -268,18 +272,32 @@ struct Layer {
    wanted=clamp((winner+.5f)/count,start,end);
   }
   if(explore>=0){velocity=0;p[Inertia]=0;}
-  if(age==0)position=wanted;
+  if(age==0||snap)position=wanted;
   velocity+=(wanted-position)*clamp(dt/(.001f+p[Inertia]*.14f));
   velocity*=.1f+.78f*p[Inertia];
   position=clamp(p[Inertia]==0?wanted:position+velocity,start,end);
+  if(snap){
+   win=position*(count-1);pad.scan=win;
+   for(auto& x:scanPos)x=position;
+  }
   frame=std::min(count-1,int(position*count));
   float shift=(note-p[Root])*p[KeyTrack]+p[Tune]+p[Fine]*.01f+e.bend*global[Bend]+global[Octave]*12;
   pitch=ratio(shift);
   int pc=int(p[Original])-1;
   float source=pc<0?p[Root]:p[Root]-float(forge::closest(pc,int(p[Root])%12))+.01f*p[SourceError];
   hzNote=hz(source+shift);
+  local.advance(global,lane,dt,float(oscillatorRng.x>>8)/16777216.f);
+  if(local.life>0){
+   hzNote*=ratio(.048f*local.life*local.slow);
+   p[Timbre]=clamp(p[Timbre]+.14f*local.life*local.slow);
+   p[Pan]+=local.life*.13f*local.sway;
+   p[Unison]=clamp(p[Unison]+local.life*2.4f*local.breath,0,35);
+   p[TableMix]=clamp(p[TableMix]+.13f*local.life*local.sway);
+   p[Air]=clamp(p[Air]+.11f*local.life*local.slow);
+  }
   pad.setup(p,hzNote,sr,oscillatorRng);
-  timbre.control(s.frames[frame],global,p,pad,sr);
+  timbre.control(s.frames[frame],global,p,pad,sr,global[Enhanced]?global+LocalStart+lane*LocalCount:nullptr);
+  local.control(s.frames[frame],global,p,lane,hzNote,sr,pad);
   gain=clamp(p[Level],0,2)*mix(1,vel,p[Velocity])*(1+global[Pressure]*e.pressure);
   pan=clamp(p[Pan],-1,1);
   blend=clamp(p[Amount]);
@@ -372,6 +390,7 @@ struct Layer {
   }
   auto synth=pad.next(s,p,position,hzNote,sr,fm);
   if(timbre.running&&pad.proportion>.00001f)synth=timbre.process(synth,s,pad,fm,age);
+  if(pad.proportion>.00001f)synth=local.process(synth,s,pad,fm);
   out=out*sine(.25f*(1-pad.proportion))+synth*sine(.25f*pad.proportion);
   if(mosaic>0||tiles.depth>0)
    out=tiles.process(out,s,sr,pitch,position,p,seeking,tiles.style==3?0:mosaic);
@@ -389,7 +408,48 @@ struct Layer {
  }
  float incState[bands]{},right=0;
 };
+// One outgoing reader per lane, active only across discontinuous moves.
+// Neither the recorder nor the host gets a second stream of interpolated gestures.
+struct ScrubReader {
+ Layer outgoing;
+ float x=-1,lastTarget=-1,remaining=0,step=0;
+ bool resetRead=false;
+ float update(float target,Layer& current,const float* cfg,float glide,float fade,float rate){
+  resetRead=false;
+  if(glide<=0){x=lastTarget=target;return target;}
+  float region=std::max(.0001f,cfg[End]-cfg[Start]);
+  float here=clamp((current.position-cfg[Start])/region);
+  bool touch=target>=0;
+  bool enter=touch&&x<0,leave=!touch&&x>=0;
+  bool jump=touch&&(enter?std::abs(target-here)>.035f:std::abs(target-lastTarget)>.165f);
+  if(current.age>0&&(leave||jump)){
+   // Finish an in-flight handoff before accepting a new discontinuity.
+   if(remaining>0)return x;
+   outgoing=current;remaining=1;step=1/(rate*std::max(.008f,fade));
+   current.velocity=0;resetRead=true;
+   // Old grains keep playing in the outgoing reader. Start incoming
+   // grains only at the new destination, without traversing the gap.
+   current.clock=0;
+   for(auto& grain:current.grains)grain.phase=1;
+   current.tiles.reset();
+   x=target;
+  }else if(enter)x=current.age==0?target:here;
+  lastTarget=target;
+  if(touch)x=Seeker::follow(x,target,32.f/rate,glide);
+  else x=-1;
+  return x;
+ }
+ Stereo blend(Stereo incoming,const Sound& source,float rate,bool up,float link,const Layer& live){
+  if(remaining<=0)return incoming;
+  outgoing.release=live.release;
+  Stereo a=outgoing.render(source,rate,up,link);
+  float f=drift::smooth(remaining);
+  remaining=std::max(0.f,remaining-step);
+  return a*f+incoming*(1-f);
+ }
+};
 struct Voice {
+ ScrubReader scrub[4];
  Layer layer[4],away[4],normal[4];
  // Keep the outgoing readers alive during the handover. Reverse in place
  // on a second toggle, with no new note, envelope or effect-rack reset.
@@ -740,9 +800,16 @@ struct Synth {
     }
     for(int i=0;i<4;i++){
      auto p=patch.layer[i];
-     if(sound[i]&&(p[Enable]||weights[i]>.0001f)){v.layer[i].control(*sound[i],sound[int(p[Donor])],p,g,macros,e,v.note+g[Cents]*.01f,v.vel,sr,bpm,32/sr,explore[i],chord,seek.primed?&seek.main:nullptr);
-      if(v.dual)v.normal[i].control(*sound[i],sound[int(p[Donor])],p,g,macros,e,v.note+g[Cents]*.01f,v.vel,sr,bpm,32/sr,explore[i],chord,nullptr);
-      if(seek.probing)v.away[i].control(*sound[i],sound[int(p[Donor])],p,g,macros,e,v.note+g[Cents]*.01f,v.vel,sr,bpm,32/sr,-1,chord,&seek.probe);
+     if(sound[i]&&(p[Enable]||weights[i]>.0001f)){
+      auto& read=v.scrub[i];
+      auto process=[&](Layer& layer,const SeekWindow* window){
+       float touch=window?-1:read.update(explore[i],layer,p,g[ScrubGlide],g[ScrubFade],sr);
+       layer.control(*sound[i],sound[int(p[Donor])],p,g,macros,e,v.note+g[Cents]*.01f,v.vel,sr,bpm,32/sr,touch,chord,window,i,!window&&read.resetRead);
+      };
+      if(!v.dual&&seek.primed){read.x=read.lastTarget=-1;read.remaining=0;}
+      process(v.layer[i],seek.primed?&seek.main:nullptr);
+      if(v.dual)process(v.normal[i],nullptr);
+      if(seek.probing)v.away[i].control(*sound[i],sound[int(p[Donor])],p,g,macros,e,v.note+g[Cents]*.01f,v.vel,sr,bpm,32/sr,-1,chord,&seek.probe,i);
      }
     }
    }
@@ -760,9 +827,16 @@ struct Synth {
     if(v.dual){
      int donor=int(p[Donor]);
      bed[i]=v.normal[i].render(*sound[i],sr,v.up,sound[donor]&&patch.layer[donor][Enable]?v.normal[donor].last:0);
-     baseMix+=bed[i]*normalWeight[i];
     }
-    lanes[i]=l.render(*sound[i],sr,v.up,(sound[int(p[Donor])]&&patch.layer[int(p[Donor])][Enable]?v.layer[int(p[Donor])].last:0));sum+=lanes[i]*(seek.primed?v.hand[i]:weights[i]);
+    lanes[i]=l.render(*sound[i],sr,v.up,(sound[int(p[Donor])]&&patch.layer[int(p[Donor])][Enable]?v.layer[int(p[Donor])].last:0));
+    if(v.scrub[i].remaining>0){
+     auto& main=v.dual?bed[i]:lanes[i];
+     auto& reader=v.dual?v.normal[i]:l;
+     int donor=int(p[Donor]);
+     main=v.scrub[i].blend(main,*sound[i],sr,v.up,sound[donor]&&patch.layer[donor][Enable]?v.layer[donor].last:0,reader);
+    }
+    if(v.dual)baseMix+=bed[i]*normalWeight[i];
+    sum+=lanes[i]*(seek.primed?v.hand[i]:weights[i]);
    }
    if(seek.probing){
     seek.depth=clamp(seek.depth+seek.step);

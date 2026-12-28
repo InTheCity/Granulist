@@ -76,9 +76,12 @@ int main(int argc,char** argv){
   if(p->samples[k]->analysis.pc!=notes[k]%12||p->samples[k]->analysis.quality!=1){std::cerr<<"Forge check failed at line "<<__LINE__<<" see return code"<<std::endl;return 9;}
   if(int(p->raw[k*studio::Count+studio::Tune]->load())!=forge::closest(notes[k]%12,5)){std::cerr<<"Forge check failed at line "<<__LINE__<<" see return code"<<std::endl;return 10;}
  }
+ p->set(4*studio::Count+studio::Enhanced,0);
  p->set(studio::Fine,7);
  for(int i=0;i<studio::soundCount;i++){
   p->selectSound(i);
+  if(int(p->raw[4*studio::Count+studio::PlayFeel]->load())!=studio::arrangement[i].feel)return 80;
+  for(int lane=0;lane<4;lane++)if(int(p->raw[4*studio::Count+studio::LocalStart+lane*studio::LocalCount]->load())!=studio::arrangementVoice(i,lane))return 81;
   for(int j=0;j<i;j++)if(juce::String(studio::factory[j].title)==studio::factory[i].title)return 79;
   if(i>=100&&p->raw[4*studio::Count+studio::VoiceModel]->load()!=studio::designs[i-100].model)return 70;
   if(p->raw[studio::Count+studio::Tune]->load()!=5||std::abs(p->raw[studio::Fine]->load()-7)>.01){std::cerr<<"Forge check failed at line "<<__LINE__<<" see return code"<<std::endl;return 11;}
@@ -182,7 +185,30 @@ int main(int argc,char** argv){
   if(!output||!juce::PNGImageFormat().writeImageToStream(image,*output))return 78;
  }
  std::cout<<"Browser filters, favourites and cross-bank navigation passed"<<std::endl;
- ui->pick(0);
+ ui->editionButton.onClick();ui->styleMode.onClick();
+ if(val(Enhanced)!=1||val(MatchStyle)!=0)return 82;
+ p->set(b+PlayFeel,3);p->set(b+ChangeTime,.3f);ui->pick(124);
+ if(val(PlayFeel)!=3||std::abs(val(ChangeTime)-.3f)>.001)return 83;
+ ui->styleMode.onClick();
+ if(val(PlayFeel)!=arrangement[124].feel||val(MatchStyle)!=1)return 84;
+ shelf.model.setSelectedId(11,juce::sendNotificationSync);
+ if(shelf.results.empty())return 85;
+ for(auto n:shelf.results)if(!shelf.hasModel(n,9))return 86;
+ shelf.model.setSelectedId(1,juce::sendNotificationSync);
+ p->set(b+Finder,0);ui->pick(110);ui->tabs[9].onClick();
+ for(int i=12;i<=14;i++){
+  if(i==13)ui->setSize(1100,814);
+  if(i==14){ui->setSize(1240,942);ui->browseSounds(true);}
+  ui->updateStrips();
+  if(!ui->voicesPanel.lanes[0].routing.isVisible()||!ui->scrubTime.isVisible()||ui->editionButton.getRight()>ui->key.getX()-40)return 87;
+  auto image=ui->createComponentSnapshot(ui->getLocalBounds());
+  auto output=dir.getChildFile("Forge-"+juce::String(i)+".png").createOutputStream();
+  if(!output||!juce::PNGImageFormat().writeImageToStream(image,*output))return 88;
+ }
+ ui->browseSounds(false);ui->tabs[0].onClick();p->set(b+Finder,1);
+ ui->editionButton.onClick();ui->pick(0);
+ p->set(b+PlayFeel,1);
+ std::cout<<"Style lock, Follow preset, 800 lane voices, Deep FM filter and minimum layout passed"<<std::endl;
  p->synth.panic();
  // A click with Return off keeps the original momentary gate.
  p->set(b+HomeOn,0);ui->mouseDown(target);act(28);
@@ -332,6 +358,16 @@ int main(int argc,char** argv){
   if(wet->raw[b+TileMode]->load()!=3||wet->raw[b+GlassMode]->load()!=2)return 54;
  }
  std::cout<<"Passed real mouse changes to Mosaic, Spectra and Travel, DSP response and migration"<<std::endl;
+ {
+  auto xml=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
+  auto oldTree=juce::ValueTree::fromXml(*xml);
+  for(int k=ScrubGlide;k<Total;k++)
+   oldTree.removeChild(oldTree.getChildWithProperty("id",pid(b+k)),nullptr);
+  juce::MemoryBlock blob;juce::AudioProcessor::copyXmlToBinary(*oldTree.createXml(),blob);
+  p->setStateInformation(blob.getData(),int(blob.getSize()));
+  if(val(Enhanced)!=0||val(MatchStyle)!=0||val(ScrubGlide)!=0||val(LocalStart)!=arrangementVoice(0,0))return 89;
+  std::cout<<"Legacy 3.0 project defaults passed"<<std::endl;
+ }
  if(argc>=3){
   p->setStateInformation(state.getData(),int(state.getSize()));
   p->set(b+Finder,1);p->set(b+HomeOn,0);p->set(b+FindY,0);

@@ -10,7 +10,16 @@ struct SoundShelf final : Component {
  std::vector<int> results;
  int offset=0,hover=-1;
  bool savedOnly=false;
- static String voice(int n){return String(schema[4*Count+VoiceModel].items[n<100?0:designs[n-100].model]);}
+ bool extended()const{return instrument.raw[4*Count+Enhanced]->load()>.5f;}
+ int voiceIndex(int n,int i)const{
+  int id=extended()?arrangementVoice(n,i):0;
+  return id?id-1:n<100?0:designs[n-100].model;
+ }
+ String voice(int n,int i=0)const{return String(schema[4*Count+LocalStart].items[1+voiceIndex(n,i)]);}
+ bool hasModel(int n,int modelId)const{
+  for(int j=0;j<4;j++)if(voiceIndex(n,j)==modelId)return true;
+  return false;
+ }
  static Identifier flag(int n){return Identifier("favourite"+String(n));}
  bool saved(int n)const{return bool(instrument.state.state.getProperty(flag(n),false));}
  void toggle(int n){
@@ -25,8 +34,8 @@ struct SoundShelf final : Component {
   search.setIndents(8,6);search.onTextChange=[this]{refresh();};
   search.onEscapeKey=[this]{dismiss();};
   search.onReturnKey=[this]{if(!results.empty())choose(results[offset]);};
-  collection.addItemList({"All 200","New 100","New pads","New drones","Original 100"},1);
-  model.addItemList({"All voices","Classic","Ensemble","Harmonics","Silk FM"},1);
+  collection.addItemList({"All 200","101 - 200","101 - 160 Pads","161 - 200 Drones","001 - 100"},1);
+  model.addItemList({"All voices","Classic","Ensemble","Harmonics","Silk FM","Cloud","Resonance","Spectral DNA","Phase","Organic","Deep FM"},1);
   for(auto* box:{&collection,&model}){
    addAndMakeVisible(*box);box->setSelectedId(1,dontSendNotification);box->onChange=[this]{refresh();};
   }
@@ -46,9 +55,10 @@ struct SoundShelf final : Component {
   results.clear();
   for(int n=0;n<soundCount;n++){
    if((filter==2&&n<100)||(filter==3&&(n<100||n>=160))||(filter==4&&n<160)||(filter==5&&n>=100))continue;
-   if(engine>=0&&engine!=(n<100?0:designs[n-100].model))continue;
+   if(engine>=0&&!hasModel(n,engine))continue;
    if(savedOnly&&!saved(n))continue;
-   auto text=String(n+1).paddedLeft('0',3)+" "+String(factory[n].title)+" "+String(families[n/10])+" "+String(factory[n].character)+" "+voice(n);
+   auto text=String(n+1).paddedLeft('0',3)+" "+String(factory[n].title)+" "+String(families[n/10])+" "+String(factory[n].character)+" "+String(schema[4*Count+PlayFeel].items[arrangement[n].feel]);
+   for(int j=0;j<4;j++)text+=" "+voice(n,j);
    if(query.isEmpty()||text.containsIgnoreCase(query))results.push_back(n);
   }
   stars.setColour(TextButton::textColourOffId,savedOnly?ink:white);
@@ -93,9 +103,11 @@ struct SoundShelf final : Component {
   g.drawText(total?String(offset+1)+" - "+String(std::min(offset+10,total))+"  /  "+String(total):"0 matches",getWidth()-269,8,132,30,Justification::centred);
   if(!total)g.drawText("No matching sounds. Clear the search or change the filters.",getLocalBounds(),Justification::centred);
   for(int i=0;i<10&&offset+i<total;i++){
-   int n=results[offset+i],v=n<100?0:designs[n-100].model;
+   int n=results[offset+i],chosen=0;
+   for(int j=0;j<4;j++)if(voiceIndex(n,j)==model.getSelectedId()-2){chosen=j;break;}
+   int v=voiceIndex(n,chosen);
    bool current=n==instrument.selection.load();
-   auto r=tile(i);auto colour=v==0?mute:v==1?accents[0]:v==2?accents[2]:accents[3];
+   auto r=tile(i);auto colour=v==0?mute:accents[(v-1)%4];
    int x=r.getX(),cy=r.getCentreY(),right=r.getRight();
    g.setColour(current?panel.interpolatedWith(colour,.16f):hover==i?line:panel);
    g.fillRoundedRectangle(r.toFloat(),5);
@@ -105,10 +117,10 @@ struct SoundShelf final : Component {
    g.setColour(white);g.setFont(Font(FontOptions(15.f,Font::bold)));
    g.drawText(String(factory[n].title),x+54,cy-18,r.getWidth()-303,18,Justification::centredLeft);
    g.setFont(Font(FontOptions(12.5f)));g.setColour(mute);
-   g.drawText(String(families[n/10]),right-243,cy-18,118,18,Justification::centredRight);
+   g.drawText(extended()?String(schema[4*Count+PlayFeel].items[arrangement[n].feel]):String(families[n/10]),right-243,cy-18,118,18,Justification::centredRight);
    g.drawText(String(factory[n].character),x+54,cy,r.getWidth()-185,17,Justification::centredLeft);
    g.setColour(colour.withAlpha(.10f));g.fillRoundedRectangle(float(right-116),float(cy-12),79.f,24.f,5.f);
-   g.setColour(colour);g.drawText(voice(n),right-116,cy-12,79,24,Justification::centred);
+   g.setColour(colour);g.drawFittedText(voice(n,chosen),right-116,cy-12,79,24,Justification::centred,1);
    Path star;star.addStar(Point<float>(float(right-19),float(cy)),5,4.4f,9.f);
    if(saved(n)){g.setColour(accents[1]);g.fillPath(star);}
    else {g.setColour(mute);g.strokePath(star,PathStrokeType(1.1f));}
