@@ -244,6 +244,14 @@ struct Instrument final: AudioProcessor {
    auto id=child.getProperty("id").toString();
    if(id==pid(4*Count+MouseGate)||id==pid(4*Count+ProbeOn))child.setProperty("value",0.f,nullptr);
   }
+  // Sessions predating the extra controls must load dry even over a wet session.
+  for(int k:{Mosaic,Spectra,SpectraPair}){
+   auto id=pid(4*Count+k);
+   if(!t.getChildWithProperty("id",id).isValid()){
+    ValueTree param("PARAM");param.setProperty("id",id,nullptr);param.setProperty("value",0.f,nullptr);
+    t.appendChild(param,nullptr);
+   }
+  }
   tapped=false;mouseDownLast=false;
   state.replaceState(t);
   for(int i=0;i<4;i++){
@@ -290,6 +298,18 @@ struct Skin: LookAndFeel_V4 {
   }
   r-=4;g.setGradientFill(ColourGradient(Colour(0xff50585a),cx,cy-r,ink,cx,cy+r,false));g.fillEllipse(cx-r,cy-r,2*r,2*r);
   float ang=mix(a,b,t);g.setColour(white);g.drawLine(cx+.45f*r*std::sin(ang),cy-.45f*r*std::cos(ang),cx+.9f*r*std::sin(ang),cy-.9f*r*std::cos(ang),2);
+ }
+};
+struct TextureSlider final: Slider {
+ void paint(Graphics& g)override{
+  auto r=getLocalBounds().toFloat();
+  const auto c=findColour(Slider::trackColourId);
+  const float t=float(getValue());
+  g.setColour(ink);g.fillRoundedRectangle(r,4);
+  g.setColour(c.withAlpha(.23f));g.fillRoundedRectangle(r.withWidth(t*r.getWidth()),4);
+  g.setColour(isMouseOverOrDragging()?white:c);g.drawRoundedRectangle(r.reduced(.5f),4,1);
+  g.setFont(12.f);g.drawText(getName(),getLocalBounds().reduced(6,0),Justification::centredLeft);
+  g.setColour(white);g.drawText(String(roundToInt(t*100))+"%",getLocalBounds().reduced(6,0),Justification::centredRight);
  }
 };
 struct Field: Component {
@@ -410,7 +430,10 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
  TextButton tabs[9],store[4],reset,matchAll,autoLoad,hold,balanceButton;
  ComboBox key,styles;
  TextButton finder,colourPad,homeSwitch,seekEdit;
- ComboBox motionMenu,widthMenu,clickMenu;
+ ComboBox motionMenu,widthMenu,clickMenu,pairMenu;
+ TextureSlider tiles,glass;
+ std::unique_ptr<State::SliderAttachment> tileLink,glassLink;
+ std::unique_ptr<State::ComboBoxAttachment> pairLink;
  std::unique_ptr<State::ComboBoxAttachment> motionLink,widthLink,clickLink;
  bool probing=false,editingHome=false,mouseGate=false;
  float homeGrab=0,homeLeft=0,homeRight=0;
@@ -719,6 +742,18 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
    addAndMakeVisible(box);link=std::make_unique<State::ComboBoxAttachment>(proc.state,pid(base+id),box);
   };
   menu(motionMenu,SeekMotion,motionLink);menu(widthMenu,WidthLaw,widthLink);menu(clickMenu,ClickKeys,clickLink);
+  menu(pairMenu,SpectraPair,pairLink);
+  auto texture=[&](TextureSlider& slider,int id,Colour col,auto& link){
+   slider.setName(String(schema[base+id].name));
+   slider.setSliderStyle(Slider::LinearHorizontal);slider.setTextBoxStyle(Slider::NoTextBox,false,0,0);
+   slider.setColour(Slider::trackColourId,col);addAndMakeVisible(slider);
+   link=std::make_unique<State::SliderAttachment>(proc.state,pid(base+id),slider);
+   slider.setDoubleClickReturnValue(true,0);
+  };
+  texture(tiles,Mosaic,accents[1],tileLink);texture(glass,Spectra,accents[3],glassLink);
+  tiles.setTooltip("Pick attacks and stable pitches inside each grain window. Double-click for off.");
+  glass.setTooltip("Blend spectral memory into your sound. Double-click for off.");
+  pairMenu.setTooltip("Auto follows the next active lane. Choose a fixed lane or Classic for spectral memory alone.");
   button(homeSwitch,"Return",[this]{proc.set(base+HomeOn,1-value(base+HomeOn));});
   button(seekEdit,"Settings",[this]{page=8;bind();});
   button(finder,"Seeker",[this]{
@@ -902,6 +937,9 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   finder.setBounds(23,93,117,26);homeSwitch.setBounds(148,93,78,26);
   motionMenu.setBounds(237,93,151,26);widthMenu.setBounds(397,93,131,26);
   clickMenu.setBounds(537,93,121,26);seekEdit.setBounds(w-113,93,90,26);
+  int tw=std::min(161,(w-904)/2);
+  tiles.setBounds(666,93,tw,26);glass.setBounds(673+tw,93,tw,26);
+  pairMenu.setBounds(680+tw*2,93,96,26);
   savePatch.setBounds(w-155,53,65,28);openPatch.setBounds(w-86,53,69,28);
   laneHeight=std::clamp((h-468)/5,65,110);
   int info=std::clamp(w/6,187,238),right=std::clamp(w*38/100,411,590);
@@ -1035,8 +1073,8 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   g.setColour(Colour(0xff202729));g.fillRoundedRectangle(16.f,88.f,float(w-32),36.f,5.f);
   if(seekOn){
    bool home=value(base+HomeOn)>.5f;
-   label(value(base+ProbeOn)>.5f?"EXPLORE    /    Release to return":home?"Top: start     Bottom: target     Right: explore":"Left: play & move     Right: explore",670,94,w-792,13,white);
-  }else label("Waveforms   /   Enable Seeker to play regions and explore with the right mouse button",154,94,w-193,13,mute);
+   if(w>=1420)label(value(base+ProbeOn)>.5f?"EXPLORE    /    Release to return":home?"Top: start     Bottom: target     Right: explore":"Left: play & move     Right: explore",781+2*std::min(161,(w-904)/2),94,std::max(0,w-905-2*std::min(161,(w-904)/2)),13,white);
+  }else label("Waveforms   /   Enable Seeker to play regions and explore with the right mouse button",154,94,502,13,mute);
   label(hint,502,55,w-(change.isVisible()?898:673),13,mute);
   if(change.isVisible())label("Handoff",w-388,55,64,13,white);
   label("DRIFT   /   GRANULIST",18,16,203,18,white);

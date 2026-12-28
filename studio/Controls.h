@@ -114,6 +114,8 @@ inline std::array<Spec,all> specs(){
  p[SeekSync]=Spec("Cycle unit","Seconds|Beats");
  p[ProbeOn]=Spec("Explore active",toggle);p[ProbeX]=Spec("Explore X",.5f);
  p[ProbeY]=Spec("Explore Y",0.f);p[MouseGate]=Spec("Mouse gate",toggle);
+ p[Mosaic]=Spec("Mosaic",0.f);p[Spectra]=Spec("Spectra",0.f);
+ p[SpectraPair]=Spec("Spectra source","Auto pair|Lane 1|Lane 2|Lane 3|Lane 4|Classic");
  return out;
 }
 }

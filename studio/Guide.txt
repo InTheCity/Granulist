@@ -1,11 +1,35 @@
 DRIFT GRANULIST  /  FORGE
-2.5.1 beta | Windows x64 VST3 instrument
+2.6.0 beta | Windows x64 VST3 instrument
 
 INSTALL
 Copy the entire Drift Granulist Forge.vst3 directory to
 C:\Program Files\Common Files\VST3 and rescan your plug-ins. Load Forge
 as an instrument on a MIDI track. It has a separate plug-in ID from both
 Granulist and the Studio prototype. Keep those installed for previous projects.
+
+MOSAIC AND SPECTRA
+
+Drag the coloured amounts above the waves. Double-click either for off.
+Both default to zero. They stay with your performance as you browse
+recipes. Save the DAW session to recall the settings and automate them.
+
+Mosaic moves new grain centres between attacks and steady pitches inside
+your box. Try 70% on 001 Amber Linen and sweep a quarter-width box over
+two recordings. Widen the box to give Mosaic more events to find.
+The first grain keeps its normal start. Granular, Modal, Particle and
+Transient use grains. Pure oscillator and wavetable layers stay intact.
+With Seeker off the search follows the playhead and Spray.
+
+Spectra blends a stereo spectral memory into the sound before Process.
+Try 55%. Classic gives the original memory character with a live maximum
+that keeps updating. Auto pair borrows the tone and partial motion of the
+next enabled loaded lane, wrapping from the last to the first. Drag down
+to exchange roles. Crossing a boundary blends the partners. Right-drag
+to hear another region and let go to return. With Seeker and XY blending
+both off, Auto uses the second available recording. Choose Lane 1 to 4
+to keep a fixed partner as you move. An unavailable partner falls back
+to memory. Mute and solo apply. The spectral layer trails by 2048 samples,
+about 43 ms at 48 kHz. The dry attack remains immediate.
 
 BUILD A PAD IN A MINUTE
 

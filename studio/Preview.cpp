@@ -49,8 +49,11 @@ int main(int argc,char** argv){
  ui->wakeXY();
  if(p->raw[b+ColourXY]->load()<.5f||p->raw[b+Morph]->load()<.99f)return 16;
  p->set(b+X,.28f);p->set(b+Y,.6f);
- juce::MemoryBlock recall;p->getStateInformation(recall);p->set(b+FindWidth,.09f);p->setStateInformation(recall.getData(),int(recall.getSize()));
+ p->set(b+Mosaic,.74f);p->set(b+Spectra,.58f);p->set(b+SpectraPair,3);
+ juce::MemoryBlock recall;p->getStateInformation(recall);p->set(b+FindWidth,.09f);p->set(b+SpectraPair,0);p->set(b+Mosaic,0);p->set(b+Spectra,0);p->setStateInformation(recall.getData(),int(recall.getSize()));
  if(std::abs(p->raw[b+FindWidth]->load()-.29f)>.001f||p->raw[b+PlayFeel]->load()!=1)return 17;
+ if(p->raw[b+SpectraPair]->load()!=3||std::abs(p->raw[b+Mosaic]->load()-.74f)>.001f||std::abs(p->raw[b+Spectra]->load()-.58f)>.001f)return 39;
+ p->set(b+SpectraPair,0);
  juce::MidiBuffer notesIn;notesIn.addEvent(juce::MidiMessage::noteOn(1,65,.86f),0);
  p->processBlock(audio,notesIn);
  if(std::abs(p->cursor[1].load()-.57f)>.002f||p->synth.weights[1]<.5f||p->synth.weights[2]<.5f)return 18;

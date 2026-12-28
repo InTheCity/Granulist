@@ -37,6 +37,22 @@ int main(){
   for(int k=0;k<4;k++)check(std::abs(s.weights[k]-(i==k?1.f:0.f))<.0001f);
  }
  s.patch.main[BlendXY]=0;
+ {
+  auto g=s.patch.main;
+  check(!g[Mosaic]&&!g[Spectra]);
+  Layer test;test.seeking=true;test.p[Start]=.31f;test.p[End]=.52f;test.mosaic=1;
+  check(test.tile(sound,.44f)==.44f);
+  for(int i=0;i<32;i++){float at=test.tile(sound,.44f);check(at>=.31f&&at<=.52f);}
+  s.panic();g[Mosaic]=1;g[Spectra]=1;g[Finder]=1;
+  s.on(60,1,.8f);check(render(24000)>.0001);
+  for(int i=0;i<4;i++)check(s.spectra.partner[i]==(i+1)%4);
+  s.patch.layer[1][Enable]=0;render(128);check(s.spectra.partner[0]==2);
+  g[SpectraPair]=2;render(128);check(!s.spectra.paired);
+  g[SpectraPair]=4;render(128);check(s.spectra.partner[0]==3);
+  g[SpectraPair]=5;render(128);check(!s.spectra.paired);
+  s.patch.layer[1][Enable]=1;g[Finder]=g[Mosaic]=g[Spectra]=g[SpectraPair]=0;
+  render(2048);check(s.spectra.amount==0);
+ }
  for(int cap:{4,8,16,32}){
   s.panic();s.patch.main[Voices]=float(cap);
   for(int i=0;i<cap;i++)s.on(48+i,i%16+1,.7f);

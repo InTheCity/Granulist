@@ -2,6 +2,7 @@
 #include "Performance.h"
 #include "Tuning.h"
 #include <complex>
+#include <memory>
 namespace studio {
 using drift::Sample;
 using drift::Stereo;
@@ -97,7 +98,7 @@ enum Master {
  PlayFeel,ChangeTime,Finder,FindX,FindY,FindWidth,FindHeight,ColourXY,
  SeekMotion,SeekSeconds,SeekRange,SeekGlide,HomeOn,HomeX,HomeY,HomeWidth,HomeHold,HomeTravel,HomeEdge,SeekMix,
  WidthLaw,WidthAmount,WidthSpeed,ClickKeys,ProbeWidth,ProbeEnter,ProbeExit,SeekBright,
- SeekSync,ProbeOn,ProbeX,ProbeY,MouseGate,Total
+ SeekSync,ProbeOn,ProbeX,ProbeY,MouseGate,Mosaic,Spectra,SpectraPair,Total
 };
 #include "Seeker.h"
 struct Patch {float layer[4][Count]{},main[Total]{};};
@@ -181,6 +182,19 @@ struct Layer {
  float p[Count]{};
  float attackLimit=10,releaseLimit=20,decayLimit=10,sustainLimit=1;
  bool seeking=false;
+ drift::RNG tileRng;
+ unsigned emissions=0;
+ float mosaic=0;
+ float tile(const Sound& s,float anchor){
+  const auto phase=emissions++%4;
+  if(mosaic<=0||emissions==1)return anchor;
+  const float radius=std::max(.005f,.5f*p[Spray]);
+  const float lo=seeking?p[Start]:std::max(p[Start],position-radius);
+  const float hi=seeking?p[End]:std::min(p[End],position+radius);
+  // The original MonoCloud cycle. Keep analysis and random draws local to this cloud.
+  return drift::descriptorAnchor(s,drift::Slot{},anchor,mosaic,.5f,tileRng,lo,hi,
+                                 phase==0||phase==3?11:13);
+ }
  void articulation(int feel,bool handoff,float seconds){
   if(handoff)attackLimit=.66f*seconds;
   if(feel==3){attackLimit=.11f;releaseLimit=1.1f;}
@@ -191,7 +205,7 @@ struct Layer {
  drift::RNG rng;
  void control(const Sound& s,const Sound* donor,const float* config,const float* global,const float* macros,
               Expression e,float note,float vel,float sr,float bpm,float dt,float explore,int chord,const SeekWindow* region=nullptr){
-  std::copy_n(config,Count,p);
+  std::copy_n(config,Count,p);mosaic=global[Mosaic];
   p[Atk]=std::min(attackLimit,p[Atk]);p[Dec]=std::min(decayLimit,p[Dec]);p[Sus]=std::min(sustainLimit,p[Sus]);
   if(global[ColourXY]){
    p[Hybrid]=mix(p[Hybrid],1.f,macros[0]);p[Hybrid]*=1-macros[1];
@@ -307,7 +321,7 @@ struct Layer {
      if(mode==6){g.inc*=ratio(std::round(rng.bipolar()*2)*12);g.bank=drift::kernels().bank(g.inc);length*=.25f+.75f*rng.unit();clock*=.12f+.88f*rng.unit();}
      if(mode==7||mode==5)length=std::min(length,.09f*sr);
      g.step=1/length;g.phase=0;g.pan=rng.bipolar()*clamp(p[Spread]);
-     g.pos=(position+rng.bipolar()*clamp(p[Spray])*.5f)*n;
+     g.pos=tile(s,position+rng.bipolar()*clamp(p[Spray])*.5f)*n;
      // Each grain completes inside the region where it was born, even during a drag.
      g.regionLo=seeking?p[Start]*n:0;g.regionSpan=seeking?std::max(1.,double(p[End]*n)-g.regionLo):0;
      if(mode!=7)g.pos-=length*g.inc*.5;
@@ -430,7 +444,50 @@ struct Rack {
   return {drift::softLimit(hp.l*volume),drift::softLimit(hp.r*volume)};
  }
 };
+// One stereo analysis bus for the instrument. Each lane is rendered only once.
+struct SpectraBus {
+ std::unique_ptr<drift::SpectralMemory> memory;
+ float amount=0;
+ int partner[4]{};
+ bool paired=false;
+ void prepare(float sr){
+  memory=std::make_unique<drift::SpectralMemory>();memory->prepare(sr);amount=0;
+ }
+ void route(const Patch& p,const Sound* const* sounds,bool solo){
+  int choice=int(p.main[SpectraPair]);
+  bool use[4];int first=-1;
+  for(int i=0;i<4;i++){
+   use[i]=sounds[i]&&p.layer[i][Enable]&&(!solo||p.layer[i][Solo]);
+   if(use[i]&&first<0)first=i;
+  }
+  paired=false;
+  for(int i=0;i<4;i++){
+   partner[i]=-1;
+   if(!use[i]||choice==5)continue;
+   if(choice){if(use[choice-1])partner[i]=choice-1;}
+   else for(int j=1;j<4;j++){
+    int next=(i+j)%4;
+    if(use[next]){partner[i]=next;break;}
+   }
+   paired|=partner[i]>=0;
+  }
+  // With no spatial source mix, use the second available recording as the imprint.
+  if(!choice&&first>=0&&!p.main[Finder]&&!p.main[BlendXY])
+   for(int i=0;i<4;i++)if(use[i])partner[i]=partner[first];
+ }
+ Stereo process(Stereo dry,Stereo side,float target,float sr){
+  if(!amount&&target>0)memory->reset();
+  amount+=clamp(target-amount,-50/sr,50/sr);
+  if(amount<=0){amount=0;return dry;}
+  // Full travel stays live. The legacy processor's freeze threshold is .995.
+  auto wet=memory->tick(dry.l,dry.r,1.f,paired?.52f*amount:std::min(.99f,amount),
+                        paired?amount:0.f,0,true,side.l,side.r,paired,paired?.72f*amount:0.f);
+  float f=.78f*amount*clamp((float(memory->frameCount())-4.f)/4.f);
+  return dry*(1-f)+Stereo{wet[0],wet[1]}*f;
+ }
+};
 struct Synth {
+ SpectraBus spectra;
  Patch patch;
  Rack rack;
  Voice voice[32];
@@ -444,9 +501,9 @@ struct Synth {
  uint64_t stamp=0,framesPlayed=0;
  Stereo tail{};
  void prepare(float rate){
-  sr=rate;rack.prepare(sr);(void)sine(0);(void)drift::kernels();panic();
+  sr=rate;spectra.prepare(sr);rack.prepare(sr);(void)sine(0);(void)drift::kernels();panic();
  }
- void panic(){for(auto& v:voice)v.key=-1;for(auto& e:exp)e={};for(auto& p:pedal)p=false;tail={};tick=0;}
+ void panic(){spectra.amount=0;for(auto& v:voice)v.key=-1;for(auto& e:exp)e={};for(auto& p:pedal)p=false;tail={};tick=0;}
  bool adaptive()const{return patch.main[PlayFeel]==1||patch.main[PlayFeel]==2;}
  void release(Voice& v){
   if(v.up)return;
@@ -491,6 +548,7 @@ struct Synth {
   for(auto& l:v.layer){l.articulation(feel,handoff,g[ChangeTime]);if(mouse){l.attackLimit=.024f;l.releaseLimit=.23f;}}
   for(int i=0;i<4;i++)v.layer[i].rng.x=1+uint32_t(g[Seed])+113*i+key*31+uint32_t(g[Lock]?0:stamp*57);
   for(int i=0;i<4;i++)v.layer[i].oscillatorRng.x=v.layer[i].rng.x^0x8b9f2199u;
+  for(auto& l:v.layer)l.tileRng.x=l.rng.x^0x56b61f3du;
   tick=0;
  }
  Stereo next(){
@@ -512,6 +570,7 @@ struct Synth {
     motionPhase=frac(motionPhase+32/(sr*g[MotionTime]));
    }else motionPhase=0;
    bool solo=false;for(int i=0;i<4;i++)if(sound[i]&&patch.layer[i][Solo])solo=true;
+   spectra.route(patch,sound,solo);
    for(int i=0;i<4;i++){
     float x=(i&1)?actualX:1-actualX,y=(i&2)?actualY:1-actualY;
     want[i]=solo?(patch.layer[i][Solo]?1.f:0.f):(g[BlendXY]?std::sqrt(x*y):1.f);
@@ -529,6 +588,8 @@ struct Synth {
    }
   }
   for(int i=0;i<4;i++)weights[i]+=std::min(1.f,350.f/sr)*(want[i]-weights[i]);
+  const bool effect=g[Spectra]>0||spectra.amount>0;
+  Stereo imprint{};
   Stereo mixdown=tail;tail=tail*.988f;
   for(int k=0;k<cap;k++){
    Voice& v=voice[k];if(v.key<0)continue;
@@ -574,7 +635,7 @@ struct Synth {
      }
     }
    }
-   Stereo sum{},excursion{};bool alive=false;auto& seek=v.seeker;
+   Stereo lanes[4]{},away[4]{},sum{},excursion{};bool alive=false;auto& seek=v.seeker;
    for(int i=0;i<4;i++){
     auto& l=v.layer[i];auto p=l.p;
     if(!sound[i]||(!patch.layer[i][Enable]&&weights[i]<.0001f)||v.key<p[Lo]||v.key>p[Hi]||(!v.up&&p[ReleaseOnly]))continue;
@@ -583,9 +644,9 @@ struct Synth {
     if(seek.primed)v.hand[i]+=std::min(1.f,350.f/sr)*(v.dest[i]-v.hand[i]);
     if(seek.probing){
      v.alt[i]+=std::min(1.f,350.f/sr)*(v.altDest[i]-v.alt[i]);
-     excursion+=v.away[i].render(*sound[i],sr,v.up,(sound[int(p[Donor])]&&patch.layer[int(p[Donor])][Enable]?v.away[int(p[Donor])].last:0))*v.alt[i];
+     away[i]=v.away[i].render(*sound[i],sr,v.up,(sound[int(p[Donor])]&&patch.layer[int(p[Donor])][Enable]?v.away[int(p[Donor])].last:0));excursion+=away[i]*v.alt[i];
     }
-    sum+=l.render(*sound[i],sr,v.up,(sound[int(p[Donor])]&&patch.layer[int(p[Donor])][Enable]?v.layer[int(p[Donor])].last:0))*(seek.primed?v.hand[i]:weights[i]);
+    lanes[i]=l.render(*sound[i],sr,v.up,(sound[int(p[Donor])]&&patch.layer[int(p[Donor])][Enable]?v.layer[int(p[Donor])].last:0));sum+=lanes[i]*(seek.primed?v.hand[i]:weights[i]);
    }
    if(seek.probing){
     seek.depth=clamp(seek.depth+seek.step);
@@ -597,9 +658,18 @@ struct Synth {
     v.fade=std::max(0.f,v.fade-v.fadeStep);sum=sum*drift::smooth(v.fade);
     if(v.fade<=0)v.key=-1;
    }
+   if(effect&&spectra.paired){
+    float f=seek.probing?drift::smooth(seek.depth):0;
+    for(int i=0;i<4;i++){
+     int j=spectra.partner[i];if(j<0)continue;
+     float a=seek.primed?v.hand[i]:weights[i];
+     imprint+=(lanes[j]*(a*(1-f))+away[j]*(v.alt[i]*f))*drift::smooth(v.fade);
+    }
+   }
    v.last=sum;mixdown+=sum;
   }
   ++framesPlayed;tick=(tick+1)%32;
+  if(effect)mixdown=spectra.process(mixdown,imprint,g[Spectra],sr);
   return rack.process(mixdown,g,sr);
  }
 };
