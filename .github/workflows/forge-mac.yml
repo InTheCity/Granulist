@@ -50,17 +50,17 @@ jobs:
         working-directory: DriftGranulist
         run: |
           mkdir -p stage
-          for path in build/DriftGranulist_artefacts/Release/{VST3,AU}/*; do
+          for path in build/DriftGranulist_artefacts/Release/{VST3/*.vst3,AU/*.component}; do
             test -d "$path" || continue
             b="stage/$(basename "$path")"
             ditto "$path" "$b"
-            lipo -verify_arch arm64 x86_64 "$b/Contents/MacOS/Drift Granulist Forge"
+            lipo "$b/Contents/MacOS/Drift Granulist Forge" -verify_arch arm64 x86_64
             codesign --force --sign - --timestamp=none "$b"
             codesign --verify --strict --verbose "$b"
           done
           test -d "stage/Drift Granulist Forge.vst3"
           test -d "stage/Drift Granulist Forge.component"
-          ditto -c -k stage ../Forge-Mac.zip
+          ditto -c -k --norsrc stage ../Forge-Mac.zip
       - name: Run DSP checks and validate Audio Unit
         working-directory: DriftGranulist
         run: |
