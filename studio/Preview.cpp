@@ -43,7 +43,19 @@ int main(int argc,char** argv){
  if(!p->take.ready()||p->take.count()!=96000){std::cerr<<"Forge check failed at line "<<__LINE__<<" see return code"<<std::endl;return 8;}
  if(!(audio.getMagnitude(0,96000)>.0001f)||audio.getMagnitude(0,17)!=0){std::cerr<<"Forge check failed at line "<<__LINE__<<" see return code"<<std::endl;return 5;}
  auto ui=std::make_unique<studio::Editor>(*p);
+ using namespace studio;
+ constexpr int b=4*studio::Count;
+ p->set(b+PlayFeel,1);p->set(b+Finder,1);p->set(b+FindWidth,.29f);p->set(b+FindX,.57f);p->set(b+FindY,.48f);
+ ui->wakeXY();
+ if(p->raw[b+ColourXY]->load()<.5f||p->raw[b+Morph]->load()<.99f)return 16;
+ p->set(b+X,.28f);p->set(b+Y,.6f);
+ juce::MemoryBlock recall;p->getStateInformation(recall);p->set(b+FindWidth,.09f);p->setStateInformation(recall.getData(),int(recall.getSize()));
+ if(std::abs(p->raw[b+FindWidth]->load()-.29f)>.001f||p->raw[b+PlayFeel]->load()!=1)return 17;
+ juce::MidiBuffer notesIn;notesIn.addEvent(juce::MidiMessage::noteOn(1,65,.86f),0);
+ p->processBlock(audio,notesIn);
+ if(std::abs(p->cursor[1].load()-.57f)>.002f||p->synth.weights[1]<.5f||p->synth.weights[2]<.5f)return 18;
  for(int i=0;i<8;i++){
+  if(i==1)p->set(b+Finder,0);
   ui->page=i;ui->bind();
   auto image=ui->createComponentSnapshot(ui->getLocalBounds());
   auto output=dir.getChildFile("Forge-"+juce::String(i)+".png").createOutputStream();

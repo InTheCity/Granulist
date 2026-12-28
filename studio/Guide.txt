@@ -1,5 +1,5 @@
 DRIFT GRANULIST  /  FORGE
-2.3.0 beta | Windows x64 VST3 instrument
+2.4.0 beta | Windows x64 VST3 instrument
 
 INSTALL
 Copy the entire Drift Granulist Forge.vst3 directory to
@@ -100,20 +100,43 @@ Write or Touch for editable moves. Neither sidecar reconstructs file changes
 or replaces the audio. Stop before changing sample rate or closing the DAW.
 Keep disk space available and check the status when stopping.
 
-SIX PAD SCENES
+PLAY STYLE
 
-Slow tides      Long grains move in separate cycles of 13, 17, 21 and 25 s.
-Velvet choir    More oscillator, broad unison and soft overlapping attacks.
-Glass horizon   Wavetable and resynthesised layers with shimmer.
-Tape clouds     Long grains, reverse playback, pitch scatter and tape motion.
-Deep orbit      Darker saw tones, octave layers and a resonant modal voice.
-Still air       Stationary grain centres, slow attacks and a long return.
+Use the menu next to Hold with any of the 100 presets. Switching style
+leaves your programmed envelopes intact. New notes use the selected style.
 
-Pad scenes change sound and motion across the instrument without replacing
-the audio or tuning. Layer recipes change only the selected lane. They can
-replace its envelope, modulation routes, spectral edits and motion, so save
-your project before experimenting. Independent custom effects can remain
-active across scene changes.
+Drone is the previous Forge response. All voices have their full tails.
+Smart fade keeps the last tail until you play again. A new note fades
+released voices and shortens its own attack to meet them. You can still
+hold chords, use the sustain pedal and release notes together. Chord attacks
+within 80 ms are grouped when checking for an overlapping note change.
+Solo flow fades even physically held or pedalled notes when you play a new
+key. It prioritises the last note and does not retrigger earlier keys.
+Handoff sets the fade from 45 ms to 3 s. Try 0.48 s for flowing lines.
+Allow at least two voices for a crossfade. Bloom and delay continue to ring.
+With Smart fade or Solo flow, Hold follows your last played note until
+switched off. Leave Hold off to use your fingers for note lengths.
+
+Soft keys limits attack to 110 ms and release to 1.1 s.
+Synth keys limits attack to 9 ms and release to 270 ms.
+Pluck limits attack to 4 ms, decay to 420 ms, sustain to 18% and release
+to 190 ms. These limits keep faster settings from your selected patch.
+
+FOUR-WAY SEEKER
+
+Play a note or engage Hold. Turn on Seeker beside Save. Shift-drag from
+your chosen start to draw a window on the waveforms. Drag its centre
+horizontally to scan and vertically to crossfade between recordings.
+Drag a side to change its width. Top and bottom resize its height from one
+to four lanes. Click elsewhere to move it. A window halfway between two
+rows mixes both. Empty and muted sources are silent. Solo still applies.
+
+New grains loop inside the window while earlier grains finish naturally.
+Wavetable and spectral engines follow its centre. A fully synthetic lane
+can change less with position. The window respects each lane's trim.
+Seeker temporarily takes over position and source weights. Switch it off
+to return to your existing pins, motion and source blend. Its position,
+size and switch are host parameters. Save the DAW project to retain them.
 
 DEEPER EDITING
 
@@ -139,10 +162,17 @@ values move it backwards. Reset affects the selected graph.
 
 Modulate has eight routes per lane. Read each column from top to bottom.
 Negative depth reverses the response. Perform contains eight global macros.
-Set macro positions, store four variations with Save 1 through Save 4,
-raise Morph and drag the XY pad. Blend sources additionally crossfades
-the recordings across the corners in row order. Empty corners are silent.
+On Perform, drag inside the XY pad. On a fresh patch the corners start
+as dark grain, bright synth, scattered grains and a wavetable cloud.
+Tone XY applies the eight macros directly to the engines alongside any
+Modulate routes. Morph controls how much of the corners you hear.
+Drag a macro knob to hear the manual values, then Save 1 through Save 4
+to store a corner. Drag the pad again to return to the morph. The corner
+buttons store macros, not entire presets. Save your DAW project for corners.
+Blend sources crossfades the four recordings, top left through bottom right
+in lane order. Empty corners are silent. Turn off Seeker for this blend.
 Trace XY records a drawn path and loops it over the chosen duration.
+Dragging on the pad stops the loop so your hand takes over.
 
 Process holds master effects. Inserts opens an eight-slot chain. Each effect
 runs at its first assigned slot. Its mix control stays in its labelled

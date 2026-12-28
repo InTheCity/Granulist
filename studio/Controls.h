@@ -94,6 +94,12 @@ inline std::array<Spec,all> specs(){
   p[Touch+i]=Spec("Explore"+lane,toggle);p[TouchPosition+i]=Spec("Explore position"+lane,.5f);
  }
  p[RecipeGain]=Spec("Patch gain",1,0,2);
+ p[PlayFeel]=Spec("Play style","Drone|Smart fade|Solo flow|Soft keys|Synth keys|Pluck");
+ p[ChangeTime]=Spec("Handoff s",.48f,.045f,3.f);
+ p[Finder]=Spec("Seeker",toggle);
+ p[FindX]=Spec("Seeker X",.3f);p[FindY]=Spec("Seeker Y",0.f);
+ p[FindWidth]=Spec("Seeker width",.2f,.01f,1.f);p[FindHeight]=Spec("Seeker lanes",1,1,4);
+ p[ColourXY]=Spec("XY tone",toggle);
  return out;
 }
 }

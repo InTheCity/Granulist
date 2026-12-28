@@ -93,11 +93,12 @@ enum Master {
  Chorus,Delay,Shimmer,Freeze,Room,Decay,Width,Order,
  X,Y,Morph,Variation,Seed,Lock,Octave,Legato,
  Knobs,Scenes=Knobs+8,MotionTime=Scenes+32,MotionRun,PathX,PathY=PathX+64,Insert=PathY+64,Wow=Insert+8,ShiftWet,Formant,Imprint,Phaser,Diffusion,SplitDrive,Rotate,
- Wobble,PitchShift,Vowel,IRPos,IRSource,Sweep,DiffuseTail,Post,BlendXY,TargetKey,AutoTune,Bloom,BloomTime,Pin,PinPosition=Pin+4,Touch=PinPosition+4,TouchPosition=Touch+4,RecipeGain=TouchPosition+4,Total
+ Wobble,PitchShift,Vowel,IRPos,IRSource,Sweep,DiffuseTail,Post,BlendXY,TargetKey,AutoTune,Bloom,BloomTime,Pin,PinPosition=Pin+4,Touch=PinPosition+4,TouchPosition=Touch+4,RecipeGain=TouchPosition+4,
+ PlayFeel,ChangeTime,Finder,FindX,FindY,FindWidth,FindHeight,ColourXY,Total
 };
 struct Patch {float layer[4][Count]{},main[Total]{};};
 struct Expression {float bend=0,pressure=0,slide=.5f,wheel=0;};
-struct Grain {double pos=0,inc=0;float pan=0,phase=1,step=0;int bank=0;};
+struct Grain {double pos=0,inc=0;float pan=0,phase=1,step=0;int bank=0;double regionLo=0,regionSpan=0;};
 struct PadOscillator {
  float phase[4]{},low[4]{},scan=0,driftPhase=0,frequency=0,proportion=0;
  float octave=1,ratioL=1,ratioR=1,bright=0,width=0,toneMix=0;
@@ -174,11 +175,37 @@ struct Layer {
  float env=0,release=0,age=0,clock=0,position=0,velocity=0,walk=0,random=0,lfo=0,cycle=0;
  float last=0,follow=0,tone=0,pan=0,gain=0,hzNote=0,pitch=1,win=0,blend=0;
  float p[Count]{};
+ float attackLimit=10,releaseLimit=20,decayLimit=10,sustainLimit=1;
+ bool seeking=false;
+ void articulation(int feel,bool handoff,float seconds){
+  if(handoff)attackLimit=.66f*seconds;
+  if(feel==3){attackLimit=.11f;releaseLimit=1.1f;}
+  if(feel==4){attackLimit=.009f;releaseLimit=.27f;}
+  if(feel==5){attackLimit=.004f;decayLimit=.42f;sustainLimit=.18f;releaseLimit=.19f;}
+ }
  int frame=0,mode=-1;
  drift::RNG rng;
  void control(const Sound& s,const Sound* donor,const float* config,const float* global,const float* macros,
               Expression e,float note,float vel,float sr,float bpm,float dt,float explore,int chord){
   std::copy_n(config,Count,p);
+  p[Atk]=std::min(attackLimit,p[Atk]);p[Dec]=std::min(decayLimit,p[Dec]);p[Sus]=std::min(sustainLimit,p[Sus]);
+  if(global[ColourXY]){
+   p[Hybrid]=mix(p[Hybrid],1.f,macros[0]);p[Hybrid]*=1-macros[1];
+   p[TableMix]=mix(p[TableMix],1.f,macros[2]);
+   p[Air]=mix(p[Air],1.f,macros[3]);p[Timbre]=mix(p[Timbre],1.f,macros[3]);
+   p[Air]*=1-.88f*macros[4];p[Timbre]*=1-.85f*macros[4];
+   p[Spray]=mix(p[Spray],.55f,macros[5]);p[Spread]=mix(p[Spread],1.f,macros[5]);
+   p[Pos]=mix(p[Pos],.82f,macros[6]);p[Depth]*=1-macros[6];
+   p[Unison]=mix(p[Unison],24.f,macros[7]);
+  }
+  bool wasSeeking=seeking;seeking=global[Finder]>.5f;
+  if(wasSeeking!=seeking)clock=0;
+  if(seeking){
+   float lo=p[Start],span=std::max(.0001f,p[End]-lo),w=clamp(global[FindWidth],.01f,1.f);
+   float size=std::min(w,span);
+   p[Start]=lo+clamp(global[FindX]-.5f*size-lo,0,span-size);
+   p[End]=p[Start]+size;explore=.5f;
+  }
   float speed=p[Speed]*(p[Sync]?bpm/60:1);
   if(explore<0)cycle+=dt*speed;
   lfo=frac(lfo+dt*p[Lfo]*(p[Sync]?bpm/60:1));
@@ -276,6 +303,8 @@ struct Layer {
      if(mode==7||mode==5)length=std::min(length,.09f*sr);
      g.step=1/length;g.phase=0;g.pan=rng.bipolar()*clamp(p[Spread]);
      g.pos=(position+rng.bipolar()*clamp(p[Spray])*.5f)*n;
+     // Each grain completes inside the region where it was born, even during a drag.
+     g.regionLo=seeking?p[Start]*n:0;g.regionSpan=seeking?std::max(1.,double(p[End]*n)-g.regionLo):0;
      if(mode!=7)g.pos-=length*g.inc*.5;
      break;
     }
@@ -285,7 +314,7 @@ struct Layer {
     float w=sine(.5f*g.phase);w=mix(w*w,std::min(1.f,w*6),clamp(p[Shape]));
     if(mode==7)w=std::min(1.f,g.phase*100)*(1-g.phase)*(1-g.phase);
      double xf=std::min(.008*s.rate,.17*span);
-    auto v=s.loop(g.pos-low,low,span,xf,g.bank);
+    auto v=g.regionSpan>0?s.loop(g.pos-g.regionLo,g.regionLo,g.regionSpan,std::min(.008*s.rate,.17*g.regionSpan),g.bank):s.loop(g.pos-low,low,span,xf,g.bank);
     out.l+=v.l*w*(1-g.pan);out.r+=v.r*w*(1+g.pan);power+=w*w;
     g.phase+=g.step;g.pos+=g.inc*fm;
    }
@@ -335,8 +364,12 @@ struct Voice {
  Layer layer[4];
  int key=-1,ch=0;
  bool up=false,held=false;
+ float fade=1,fadeStep=0;
+ void handoff(float seconds,float rate){
+  if(!fadeStep)fadeStep=1/(rate*seconds);
+ }
  float note=0,vel=0,pressure=0;
- uint64_t stamp=0;
+ uint64_t stamp=0,born=0;
  Stereo last{};
 };
 #include "ColourRack.h"
@@ -400,23 +433,26 @@ struct Synth {
  int tick=0;
  float weights[4]{1,1,1,1},want[4]{1,1,1,1};
  float motionPhase=0,actualX=0,actualY=0;
- uint64_t stamp=0;
+ uint64_t stamp=0,framesPlayed=0;
  Stereo tail{};
  void prepare(float rate){
   sr=rate;rack.prepare(sr);(void)sine(0);(void)drift::kernels();panic();
  }
  void panic(){for(auto& v:voice)v.key=-1;for(auto& e:exp)e={};for(auto& p:pedal)p=false;tail={};tick=0;}
+ bool adaptive()const{return patch.main[PlayFeel]==1||patch.main[PlayFeel]==2;}
  void release(Voice& v){
   if(v.up)return;
   v.up=true;
+  if(adaptive())for(auto& newer:voice)
+   if(newer.key>=0&&!newer.up&&newer.stamp>v.stamp&&newer.born-v.born>uint64_t(.08f*sr)){v.handoff(patch.main[ChangeTime],sr);break;}
   for(int i=0;i<4;i++){
-   auto& l=v.layer[i];l.release=l.env/(sr*patch.layer[i][Rel]);
-   if(patch.layer[i][ReleaseOnly]){l.age=0;l.env=1;l.release=1/(sr*patch.layer[i][Rel]);}
+   auto& l=v.layer[i];l.release=l.env/(sr*std::min(l.releaseLimit,patch.layer[i][Rel]));
+   if(patch.layer[i][ReleaseOnly]){l.age=0;l.env=1;l.release=1/(sr*std::min(l.releaseLimit,patch.layer[i][Rel]));}
   }
   tick=0;
  }
  void off(int key,int ch){
-  for(auto& v:voice)if(v.key==key&&v.ch==ch){if(pedal[ch]||pedal[1])v.held=true;else release(v);}
+  for(auto& v:voice)if(v.key==key&&v.ch==ch){if((pedal[ch]||pedal[1])&&!(ch==0&&adaptive()))v.held=true;else release(v);}
  }
  void sustain(int ch,bool on){
   pedal[ch]=on;
@@ -425,6 +461,12 @@ struct Synth {
  void on(int key,int ch,float vel){
   auto g=patch.main;
   int cap=std::clamp(int(g[Voices]),1,32);
+  int feel=int(g[PlayFeel]);bool handoff=false;
+  if(adaptive())for(auto& prev:voice)if(prev.key>=0){
+   if(prev.up||prev.ch==0||feel==2){
+    prev.handoff(g[ChangeTime],sr);handoff=true;
+   }else if(!prev.held&&framesPlayed-prev.born>uint64_t(.08f*sr))handoff=true;
+  }
   Voice* pick=voice;
   for(int i=0;i<cap;i++){
    auto& v=voice[i];
@@ -432,10 +474,11 @@ struct Synth {
    if((v.up&&!pick->up)||(v.up==pick->up&&v.stamp<pick->stamp))pick=&v;
   }
   Voice& v=*pick;
-  if(cap==1&&g[Legato]&&v.key>=0&&!v.up){v.key=key;v.ch=ch;v.vel=vel;v.held=false;tick=0;return;}
+  if(cap==1&&g[Legato]&&!adaptive()&&v.key>=0&&!v.up){v.key=key;v.ch=ch;v.vel=vel;v.held=false;tick=0;return;}
   if(v.key>=0)tail+=v.last;
   float old=v.key<0?float(key):v.note;
-  v=Voice{};v.note=g[Glide]?old:float(key);v.key=key;v.ch=ch;v.vel=vel;v.stamp=++stamp;
+  v=Voice{};v.note=g[Glide]?old:float(key);v.key=key;v.ch=ch;v.vel=vel;v.stamp=++stamp;v.born=framesPlayed;
+  for(auto& l:v.layer)l.articulation(feel,handoff,g[ChangeTime]);
   for(int i=0;i<4;i++)v.layer[i].rng.x=1+uint32_t(g[Seed])+113*i+key*31+uint32_t(g[Lock]?0:stamp*57);
   for(int i=0;i<4;i++)v.layer[i].oscillatorRng.x=v.layer[i].rng.x^0x8b9f2199u;
   tick=0;
@@ -463,6 +506,12 @@ struct Synth {
     float x=(i&1)?actualX:1-actualX,y=(i&2)?actualY:1-actualY;
     want[i]=solo?(patch.layer[i][Solo]?1.f:0.f):(g[BlendXY]?std::sqrt(x*y):1.f);
     if(!patch.layer[i][Enable])want[i]=0;
+    if(g[Finder]){
+     // Integrate vertical overlap in lane units. One lane high gives a constant-power transition.
+     float h=clamp(g[FindHeight],1.f,4.f),centre=clamp(g[FindY]*3.f+.5f,h*.5f,4.f-h*.5f);
+     float coverage=clamp(std::min(i+1.f,centre+.5f*h)-std::max(float(i),centre-.5f*h));
+     want[i]=sound[i]&&patch.layer[i][Enable]&&(!solo||patch.layer[i][Solo])?std::sqrt(coverage/h):0;
+    }
    }
    for(int j=0;j<8;j++){
     auto a=g+Scenes+j;
@@ -491,9 +540,13 @@ struct Synth {
     sum+=l.render(*sound[i],sr,v.up,(sound[int(p[Donor])]&&patch.layer[int(p[Donor])][Enable]?v.layer[int(p[Donor])].last:0))*weights[i];
    }
    if(!alive&&v.up)v.key=-1;
+   if(v.fadeStep>0){
+    v.fade=std::max(0.f,v.fade-v.fadeStep);sum=sum*drift::smooth(v.fade);
+    if(v.fade<=0)v.key=-1;
+   }
    v.last=sum;mixdown+=sum;
   }
-  tick=(tick+1)%32;
+  ++framesPlayed;tick=(tick+1)%32;
   return rack.process(mixdown,g,sr);
  }
 };
