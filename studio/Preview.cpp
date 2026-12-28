@@ -15,7 +15,9 @@ int main(int argc,char** argv){
  juce::MemoryBlock state;p->getStateInformation(state);p->set(studio::Engine,1);p->setStateInformation(state.getData(),int(state.getSize()));
  if(p->raw[studio::Engine]->load()!=3||!p->samples[0])return 4;
  juce::MidiBuffer midi;midi.addEvent(juce::MidiMessage::noteOn(1,60,.85f),17);
- p->processBlock(audio,midi);
+ if(!p->take.start(48000,2))return 7;
+ p->processBlock(audio,midi);p->take.finish();
+ if(!p->take.ready()||p->take.count()!=48000)return 8;
  if(!(audio.getMagnitude(0,48000)>.0001f)||audio.getMagnitude(0,17)!=0)return 5;
  auto ui=std::make_unique<studio::Editor>(*p);
  for(int i=0;i<7;i++){

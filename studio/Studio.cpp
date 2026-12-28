@@ -158,7 +158,13 @@ struct Field: Component {
    dial.setSliderStyle(Slider::RotaryHorizontalVerticalDrag);dial.setTextBoxStyle(Slider::TextBoxBelow,false,86,18);
    dial.setColour(Slider::rotarySliderFillColourId,c);
    slider=std::make_unique<State::SliderAttachment>(processor.state,pid(index),dial);
-   dial.setNumDecimalPlacesToDisplay(d.step?0:3);
+   int precision=d.step?0:d.hi>=100?1:3;
+   dial.textFromValueFunction=[precision](double v){
+    if(std::abs(v)<.0005)v=0;
+    String t(v,precision);
+    return precision?t.trimCharactersAtEnd("0").trimCharactersAtEnd("."):t;
+   };
+   dial.updateText();
    dial.setDoubleClickReturnValue(true,d.value);
   }else{
    int j=1;for(auto& item:d.items)box.addItem(String(item),j++);
@@ -174,7 +180,8 @@ struct Field: Component {
 struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
  Instrument& proc;Skin skin;
  int slot=0,page=0,drag=-1;
- int maskView=0,previous=-1;
+ int lastMode=-1,maskView=0,previous=-1;
+ TextButton xySources;
  bool drawing=false;
  bool saved=false;
  std::vector<Point<float>> gesture;
@@ -193,6 +200,7 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
  Editor(Instrument& p):AudioProcessorEditor(p),proc(p),keys(p.keyboard,MidiKeyboardComponent::horizontalKeyboard){
   setLookAndFeel(&skin);
   auto button=[&](TextButton& b,String t,std::function<void()> fn){b.setButtonText(t);b.onClick=fn;addAndMakeVisible(b);};
+  button(xySources,"Blend A-D",[this]{proc.set(4*Count+BlendXY,1-value(4*Count+BlendXY));});
   button(rackPage,"Inserts",[this]{inserts=!inserts;bind();});
   button(capture,"REC AUDIO",[this]{
    if(proc.take.active())proc.take.stop();
@@ -220,6 +228,7 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   button(loop,"Loop",[this]{proc.set(4*Count+MotionRun,1-value(4*Count+MotionRun));});
   duration.setSliderStyle(Slider::LinearHorizontal);duration.setTextBoxStyle(Slider::TextBoxRight,false,66,22);duration.setTextValueSuffix(" s");
   timeBinding=std::make_unique<State::SliderAttachment>(proc.state,pid(4*Count+MotionTime),duration);addChildComponent(duration);
+  duration.textFromValueFunction=[](double seconds){return String(seconds,2)+" s";};duration.updateText();
   for(int i=0;i<4;i++){
    auto letter=String::charToString('A'+i);
    button(layers[i],letter,[this,i]{slot=i;status.clear();bind();});
@@ -257,12 +266,30 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   status="Layer recipe applied   /   Edit or automate any control";
  }
  void timerCallback()override{
+  int mode=int(value(slot*Count+Engine));
+  if(lastMode!=mode){lastMode=mode;updateFields();}
+  bool blend=value(4*Count+BlendXY)>.5f;
+  xySources.setButtonText(blend?"A-D blend on":"Blend A-D");
+  xySources.setColour(TextButton::textColourOffId,blend?accents[slot]:white);
   if(proc.take.ready()&&proc.take.storageBytes()==0)saved=true;
   capture.setEnabled(!proc.take.ready()||saved);capture.setButtonText(proc.take.active()?"STOP":"REC AUDIO");
   exportTake.setEnabled(proc.take.ready()&&!saved);
   loop.setButtonText(value(4*Count+MotionRun)?"Stop loop":"Loop");repaint();
  }
  float value(int i)const{return proc.raw[i]->load();}
+ void updateFields(){
+  int mode=int(value(slot*Count+Engine));
+  bool grains=mode==0||mode>=5,partials=mode==1||mode==3||mode==4||mode==5;
+  for(int i=0;i<24;i++){
+   bool relevant=true;
+   if(i>16&&page<3)relevant=grains&&!(mode==7&&i==23);
+   if(page==1||page==3){
+    if(i==12||i==13)relevant=partials;
+    if(i==14)relevant=mode==5;
+   }
+   fields[i].setAlpha(relevant?1.f:.38f);
+  }
+ }
  void bind(){
   Colour c=accents[slot];
   for(int i=0;i<4;i++){
@@ -271,6 +298,7 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
    store[i].setVisible(page==6);
   }
   for(int i=0;i<7;i++){tabs[i].setColour(TextButton::textColourOffId,i==page?c:mute);tabs[i].setColour(TextButton::buttonColourId,i==page?line:panel);}
+  xySources.setVisible(page==6);
   rackPage.setVisible(page==5);rackPage.setButtonText(inserts?"Master":"Inserts");
   bandMenu.setVisible(page==3);record.setVisible(page==6);loop.setVisible(page==6);duration.setVisible(page==6);
   reset.setVisible(page==2||page==3);reset.setButtonText(page==2?"Reset path":"Reset mask");
@@ -281,6 +309,7 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
    if(page==5&&inserts)j=g+Insert+i;
    fields[i].bind(proc,j,c);
   }
+  updateFields();
   repaint();
  }
  void resized()override{
@@ -288,6 +317,7 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   for(int i=0;i<4;i++){layers[i].setBounds(24+i*42,62,38,30);store[i].setBounds(w-340+78*i,104,74,24);}
   starter.setBounds(w-488,15,142,29);capture.setBounds(w-700,15,104,29);exportTake.setBounds(w-590,15,91,29);
   if(w<1160){capture.setBounds(402,15,86,29);exportTake.setBounds(493,15,81,29);starter.setBounds(580,15,134,29);}
+  xySources.setBounds(426,104,118,24);
   rackPage.setBounds(w-135,104,111,24);
   bandMenu.setBounds(w-270,104,126,24);record.setBounds(25,104,94,24);loop.setBounds(125,104,84,24);duration.setBounds(215,104,198,24);
   load.setBounds(206,62,108,30);clear.setBounds(322,62,68,30);detect.setBounds(398,62,88,30);reset.setBounds(w-135,104,111,24);
@@ -327,15 +357,18 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
    g.setColour(color);g.setFont(size);g.drawText(t,x,y,width,23,Justification::centredLeft,true);
   };
   label("DRIFT   /   GRANULIST",24,18,270,22,white);label("STUDIO     2.1",284,19,175,14,c);
-  if(w>=1060)label(String(proc.active.load())+"   VOICES",w-330,18,105,13,mute);
+  if(w>=1060)label(String(proc.active.load())+(proc.active.load()==1?"   VOICE":"   VOICES"),w-330,18,105,13,mute);
   g.setColour(line);g.fillRect(w-220,27,196,5);g.setColour(c);g.fillRect(w-220,27,int(196*clamp(proc.peak.load())),5);
   std::shared_ptr<Sound> s;String path;
   {const ScopedLock lock(proc.getCallbackLock());s=proc.samples[slot];path=proc.paths[slot];}
   String file=s?File(path).getFileName()+"    /    "+String(s->l.size()/s->rate,2)+" s    /    Root estimate "+String(int(s->root)):path.isEmpty()?"Drop up to four samples here":"Missing audio   /   "+path;
   label(file,504,65,w-530,15,white);
   String hints[]={"Drag to set position     /     Right-drag to explore temporarily","Link uses the selected donor within each voice","Draw a path below     /     Select Draw under Travel or Wave","Paint partial gains     /     Spectral, Additive, Resynthesis and Modal","Each column is one route     /     Negative depth inverts modulation","Stereo master     /     Raise Freeze during playback to hold a spectrum","Store macros at A, B, C, D     /     Raise Morph and drag below"};
+  int mode=int(value(slot*Count+Engine));
+  if(page<=3)hints[page]=String(schema[Engine].items[size_t(mode)]).toUpperCase()+"     /     "+hints[page];
+  if(page==3&&(mode==0||mode==2||mode>5))hints[page]="Mask inactive   /   Choose Spectral, Additive, Resynthesis or Modal";
   if(page==5&&inserts)hints[5]="Set slot order above   /   Each effect runs once   /   Mix controls stay in their labelled positions";
-  if(page==6)label("Morph > 0 to blend",425,104,w-775,13,mute);
+  if(page==6)label("Morph blends macros",559,104,w-900,13,mute);
   else label(status.isEmpty()?hints[page]:status,25,104,w-360,13,mute);
   g.setColour(panel);g.fillRoundedRectangle(plot.toFloat(),6);
   int x=plot.getX(),y=plot.getY(),pw=plot.getWidth(),ph=plot.getHeight();
@@ -354,12 +387,21 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
    for(int i=0;i<4;i++)label(String::charToString('A'+i),x+9+(pw-28)*(i%2),y+3+(ph-29)*(i/2),22,16,c);
    bool run=value(4*Count+MotionRun)>.5f;
    if(run){g.setColour(c.withAlpha(.5f));Path route;for(int i=0;i<64;i++){float ax=x+pw*value(4*Count+PathX+i),ay=y+ph*value(4*Count+PathY+i);if(i)route.lineTo(ax,ay);else route.startNewSubPath(ax,ay);}g.strokePath(route,PathStrokeType(1.5f));}
+   if(value(4*Count+BlendXY)>.5f){
+    for(int i=0;i<4;i++){
+     String caption;
+     {const ScopedLock guard(proc.getCallbackLock());caption=proc.samples[i]?File(proc.paths[i]).getFileNameWithoutExtension():String("Empty");}
+     label(caption,x+32+(pw-270)*(i%2),y+3+(ph-29)*(i/2),215,13,mute);
+    }
+   }
    float xx=x+pw*(run?proc.motionX.load():value(4*Count+X)),yy=y+ph*(run?proc.motionY.load():value(4*Count+Y));
    g.setColour(c);g.drawLine(xx,float(y),xx,float(y+ph));g.drawLine(float(x),yy,float(x+pw),yy);g.fillEllipse(xx-6,yy-6,12,12);
   }else if(s){
+   float begin=value(slot*Count+Start),end=value(slot*Count+End);
+   g.setColour(c.withAlpha(.05f));g.fillRect(x+int(begin*pw),y,std::max(0,int((end-begin)*pw)),ph);
    for(int i=0;i<pw;i++){
     float height=std::min(60.f,60*s->displayPeak(i,pw));
-    g.setColour(c.withAlpha(.68f));g.drawVerticalLine(x+i,y+63-height,y+64+height);
+    g.setColour(c.withAlpha(i>=begin*pw&&i<=end*pw?.72f:.17f));g.drawVerticalLine(x+i,y+63-height,y+64+height);
    }
    g.setColour(white);g.drawVerticalLine(x+int(value(slot*Count+Pos)*pw),float(y),float(y+ph));
    if(proc.active.load()){g.setColour(c);g.fillRect(x+int(proc.cursor[slot].load()*pw),y,3,ph);}

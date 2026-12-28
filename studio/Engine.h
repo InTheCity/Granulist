@@ -84,7 +84,7 @@ enum Master {
  Chorus,Delay,Shimmer,Freeze,Room,Decay,Width,Order,
  X,Y,Morph,Variation,Seed,Lock,Octave,Legato,
  Knobs,Scenes=Knobs+8,MotionTime=Scenes+32,MotionRun,PathX,PathY=PathX+64,Insert=PathY+64,Wow=Insert+8,ShiftWet,Formant,Imprint,Phaser,Diffusion,SplitDrive,Rotate,
- Wobble,PitchShift,Vowel,IRPos,IRSource,Sweep,DiffuseTail,Post,Total
+ Wobble,PitchShift,Vowel,IRPos,IRSource,Sweep,DiffuseTail,Post,BlendXY,Total
 };
 struct Patch {float layer[4][Count]{},main[Total]{};};
 struct Expression {float bend=0,pressure=0,slide=.5f,wheel=0;};
@@ -93,6 +93,7 @@ struct Layer {
  Grain grains[24];
  float scanPos[bands]{},smoothInc[bands]{};
  float osc[bands]{},amp[bands]{},inc[bands]{},target[bands]{},memory[bands]{},quad[bands]{};
+ float levelSmooth=0,panSmooth=0;
  float env=0,release=0,age=0,clock=0,position=0,velocity=0,walk=0,random=0,lfo=0,cycle=0;
  float last=0,follow=0,tone=0,pan=0,gain=0,hzNote=0,pitch=1,win=0,blend=0;
  float p[Count]{};
@@ -239,7 +240,9 @@ struct Layer {
   float bright=.008f+.992f*clamp(p[Timbre])*clamp(p[Timbre]);
   tone+=bright*(out.l+dust-tone);right+=bright*(out.r+dust-right);
   last=(tone+right)*.5f*env;follow+=.002f*(clamp(std::abs(last)*5)-follow);
-  return {tone*gain*env*(1-pan),right*gain*env*(1+pan)};
+  if(age<=1.01f/sr){levelSmooth=gain;panSmooth=pan;}
+  levelSmooth+=.012f*(gain-levelSmooth);panSmooth+=.012f*(pan-panSmooth);
+  return {tone*levelSmooth*env*(1-panSmooth),right*levelSmooth*env*(1+panSmooth)};
  }
  float incState[bands]{},right=0;
 };
@@ -257,9 +260,9 @@ struct Rack {
  drift::SpaceRack space;
  std::vector<Stereo> line;
  int ix=0,skip=0;
- float phase=0,cut=0;
+ float phase=0,cut=0,volume=-1;
  Stereo lo{},bp{},held{},prev{},hp{};
- void prepare(float sr){inserts.prepare(sr);space.prepare(sr);line.assign(int(sr*2),{});ix=0;lo=bp=held=prev=hp={};}
+ void prepare(float sr){volume=-1;inserts.prepare(sr);space.prepare(sr);line.assign(int(sr*2),{});ix=0;lo=bp=held=prev=hp={};}
  Stereo process(Stereo v,const float* g,float sr){
   if(!g[Post])v=inserts.process(v,g,sr);
   auto dirt=[&](float x){
@@ -292,7 +295,9 @@ struct Rack {
   float mid=(v.l+v.r)*.5f,side=(v.l-v.r)*.5f*g[Width];
   Stereo next{mid+side,mid-side};
   hp=next+prev*(-1)+hp*.998f;prev=next;
-  return {drift::softLimit(hp.l*g[Volume]),drift::softLimit(hp.r*g[Volume])};
+  if(volume<0)volume=g[Volume];
+  volume+=.01f*(g[Volume]-volume);
+  return {drift::softLimit(hp.l*volume),drift::softLimit(hp.r*volume)};
  }
 };
 struct Synth {
@@ -304,6 +309,7 @@ struct Synth {
  const Sound* sound[4]{};
  float sr=48000,bpm=120,macros[8]{},explore[4]{-1,-1,-1,-1};
  int tick=0;
+ float weights[4]{1,1,1,1},want[4]{1,1,1,1};
  float motionPhase=0,actualX=0,actualY=0;
  uint64_t stamp=0;
  Stereo tail{};
@@ -361,11 +367,16 @@ struct Synth {
     actualY=mix(g[PathY+ix],g[PathY+nx],f-ix);
     motionPhase=frac(motionPhase+32/(sr*g[MotionTime]));
    }else motionPhase=0;
+   for(int i=0;i<4;i++){
+    float x=(i&1)?actualX:1-actualX,y=(i&2)?actualY:1-actualY;
+    want[i]=g[BlendXY]?std::sqrt(x*y):1;
+   }
    for(int j=0;j<8;j++){
     auto a=g+Scenes+j;
     macros[j]=mix(g[Knobs+j],mix(mix(a[0],a[8],actualX),mix(a[16],a[24],actualX),actualY),g[Morph]);
    }
   }
+  for(int i=0;i<4;i++)weights[i]+=std::min(1.f,350.f/sr)*(want[i]-weights[i]);
   Stereo mixdown=tail;tail=tail*.988f;
   for(int k=0;k<cap;k++){
    Voice& v=voice[k];if(v.key<0)continue;
@@ -384,7 +395,7 @@ struct Synth {
     if(!sound[i]||!patch.layer[i][Enable]||v.key<p[Lo]||v.key>p[Hi]||(!v.up&&p[ReleaseOnly]))continue;
     if(v.up&&l.env<=0)continue;
     alive=true;
-    sum+=l.render(*sound[i],sr,v.up,(sound[int(p[Donor])]&&patch.layer[int(p[Donor])][Enable]?v.layer[int(p[Donor])].last:0));
+    sum+=l.render(*sound[i],sr,v.up,(sound[int(p[Donor])]&&patch.layer[int(p[Donor])][Enable]?v.layer[int(p[Donor])].last:0))*weights[i];
    }
    if(!alive&&v.up)v.key=-1;
    v.last=sum;mixdown+=sum;

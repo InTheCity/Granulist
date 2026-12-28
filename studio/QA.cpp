@@ -29,6 +29,13 @@ int main(){
   s.off(60,1);render(48000);check(render(4096)<.0001);
  }
  for(int i=0;i<4;i++){s.sound[i]=&sound;s.patch.layer[i][Engine]=float(i);}
+ s.patch.main[BlendXY]=1;
+ for(int i=0;i<4;i++){
+  s.panic();s.patch.main[X]=float(i%2);s.patch.main[Y]=float(i/2);
+  s.on(60,1,.7f);check(render(4096)>.0001);
+  for(int k=0;k<4;k++)check(std::abs(s.weights[k]-(i==k?1.f:0.f))<.0001f);
+ }
+ s.patch.main[BlendXY]=0;
  for(int cap:{4,8,16,32}){
   s.panic();s.patch.main[Voices]=float(cap);
   for(int i=0;i<cap;i++)s.on(48+i,i%16+1,.7f);

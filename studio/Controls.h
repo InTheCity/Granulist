@@ -64,6 +64,7 @@ inline std::array<Spec,all> specs(){
   {"Wow Hz",.45f,.1f,6},{"Pitch st",12,-24,24},{"Vowel",.35f},{"IR position",.1f},{"IR source","A|B|C|D"},{"Sweep Hz",.3f,.01f,10},{"Diffuse tail",.72f},{"Inserts","Pre|Post"}
  };
  std::copy_n(effects,16,p+Wow);
+ p[BlendXY]=Spec("XY sources",toggle);
  return out;
 }
 }

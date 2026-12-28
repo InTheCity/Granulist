@@ -51,3 +51,9 @@ the named mixes regardless of order. Imprint uses 128 samples from IR source.
 Pre/Post moves the chain before or after the master effects. Master returns
 to filtering, saturation and space. Raise Freeze on a held sound, lower to clear.
 REC AUDIO records up to two minutes. Stop and Save WAV for stereo 24-bit export.
+
+DIRECT SOURCE BLEND
+On Perform, turn on Blend A-D for equal-power mixing. Top left is A, top
+right B, bottom left C and bottom right D. Empty corners fade to silence.
+With two samples use the top edge. Morph is independent of the audio blend.
+Trace XY can loop the source mix and the macro morph together.
