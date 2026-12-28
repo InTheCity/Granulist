@@ -3,7 +3,8 @@
 namespace studio {
 inline constexpr const char* families[]={
  "Warm currents","Glass & light","Choir & breath","Film strings","Low orbit",
- "Tape & memory","Particle fields","Tidal motion","Clockwork","Long horizons"};
+ "Tape & memory","Particle fields","Tidal motion","Clockwork","Long horizons",
+ "Sunlit silk","Prism pads","Vowel clouds","Chamber bows","Moving water","Memory pads","Deep earth","High altitude","Resonant metal","Endless dusk"};
 struct Recipe {
  const char* title;
  const char* layers; // grain, spectral, wavetable, additive, resynth, modal, particles, transients
@@ -122,9 +123,214 @@ inline constexpr Recipe factory[]={
  {"Monument","MMGW","SSVT",17,93,8,29,289,17,16,5,71,19,7,35,56,12,'c',"A massive low resonator under detuned saws"},
  {"Solar Wind","PGSR","ITSV",28,124,26,61,439,22,71,39,37,45,26,81,65,14,'p',"Bright sweeping particles with spectral drift"},
  {"Quiet Earth","GGWT","TVVI",32,132,37,67,732,7,7,9,47,34,5,28,51,12,'h',"Slow close grains with a remote transient layer"},
- {"Last Light","AGRS","IVTI",43,146,3,91,849,6,18,84,41,16,11,72,69,14,'r',"An extended rise into a high fading halo"}
+ {"Last Light","AGRS","IVTI",43,146,3,91,849,6,18,84,41,16,11,72,69,14,'r',"An extended rise into a high fading halo"},
+ {"Sunlit Veil","GWGS","VTSV",12,62,11,21,290,9,14,13,73,13,9,62,38,6,'b',"Slow strings open into a luminous upper octave"},
+ {"Mulberry","GAGW","STVI",22,79,17,37,395,14,10,42,61,54,7,36,53,8,'p',"Soft reed centre and a dusky stereo wash"},
+ {"Porcelain Air","SWAG","VITP",17,78,6,29,356,19,13,7,67,28,5,65,61,9,'c',"Vocal harmonics shimmer above a quiet bed"},
+ {"Satin Tide","WGSG","ITVT",29,83,23,43,449,12,19,24,81,23,14,54,46,7,'d',"Long saw swells pass between the edges"},
+ {"Nectar Glow","GWRG","TVIS",8,60,29,17,302,17,9,4,65,17,4,42,43,7,'b',"Warm FM bloom settles into soft triangles"},
+ {"Soft Focus Lake","GPGS","IPTV",19,78,14,32,401,10,16,17,57,30,17,49,56,8,'p',"Wide layers breathe in opposing pairs"},
+ {"Peach Glass","AWSG","PVST",24,78,9,24,362,15,18,58,72,45,6,58,46,7,'c',"A high formant rises through the middle"},
+ {"Milkweed","WGGW","SSVT",11,59,18,31,413,20,15,9,85,32,11,39,35,6,'b',"Airy pulses over a warm octave below"},
+ {"The Long Room","SGAG","TVVI",36,102,26,54,560,13,10,33,69,43,8,44,70,10,'b',"A quiet bowed tone with an extended tail"},
+ {"Daybreak","MWGG","VSTT",13,68,7,26,401,18,16,22,58,12,10,68,49,7,'d',"Bell colour melting into bright strings"},
+ {"Crystal Rain","PGMW","VTSV",7,66,11,18,272,10,14,13,55,25,6,74,57,8,'b',"Fine particles behind a silver FM crest"},
+ {"Lightwell","MWGS","STVI",16,80,17,33,371,15,11,42,78,20,3,63,66,9,'p',"Bell overtones linger in a deep room"},
+ {"Thin Ice","AASG","VITP",27,83,6,39,416,20,12,7,64,39,5,76,51,8,'c',"High drifting partials on a still centre"},
+ {"Quartz Lace","SGWG","ITVT",18,70,23,23,329,13,21,24,83,51,8,82,42,7,'d',"Two bright sidebands trade places"},
+ {"Blue Vessel","MRGW","TVIS",5,63,29,41,446,18,9,4,70,26,4,51,55,8,'b',"A hollow struck edge folds into a sine"},
+ {"Raindrop Lens","PGWA","IPTV",13,68,14,16,305,11,20,17,58,50,11,69,48,7,'p',"Glass fragments orbit a focused overtone"},
+ {"Lustre","WSGP","PVST",19,73,9,30,398,16,12,58,72,49,13,62,47,7,'c',"Gentle pulse choir with a glint above"},
+ {"Moon Dial","WGMG","SSVT",34,100,18,52,539,9,18,9,68,60,7,67,71,10,'b',"Slow metallic rise into a long diffusion"},
+ {"Iridescent","SRGP","TVVI",21,78,26,27,398,14,19,33,60,20,9,82,52,8,'b',"Moving upper partials echo the recording"},
+ {"Clear Hours","WWGS","VSTT",11,72,7,45,515,19,12,22,88,61,2,56,61,9,'d',"Pure FM centre with widely spaced echoes"},
+ {"Open Air","SGAG","VTSV",17,74,11,34,368,11,13,13,71,65,8,53,53,8,'b',"A slow open vowel over a velvet floor"},
+ {"Murmuration","GSPS","STVI",29,92,17,22,305,16,20,42,52,65,12,47,64,9,'p',"Breathy grains wrap a shifting choir"},
+ {"Honey Choir","AWGG","VITP",13,67,6,32,374,9,10,7,79,66,9,42,47,7,'c',"Close harmony texture with low warmth"},
+ {"Oriel","RASG","ITVT",23,84,23,45,461,14,18,24,76,34,4,65,60,9,'d',"Narrow vowel sweeps upwards into air"},
+ {"Quiet Mouths","GGWS","TVIS",10,61,29,51,506,19,12,4,68,65,7,29,41,7,'b',"Round throaty overtones and soft noise"},
+ {"Solace","SWAG","IPTV",26,86,14,37,431,12,15,17,83,19,5,38,58,8,'p',"Slow modulated sine voices breathe together"},
+ {"Glass Chapel","ASWG","PVST",32,99,9,57,560,17,11,58,62,59,10,72,73,10,'c',"Bright head voice with a hanging tail"},
+ {"Hushed Hall","SGGW","SSVT",20,79,18,26,383,10,16,9,64,39,15,46,56,8,'b',"Whispered pulses drift into unison"},
+ {"Breath Marks","GPRA","TVVI",9,62,26,19,350,15,21,33,57,59,6,60,44,7,'b',"Soft vowel waves cross the stereo field"},
+ {"Evening Mass","AGSS","VSTT",38,102,7,48,533,20,15,22,82,45,3,40,67,9,'d',"Low choir slowly opens into a halo"},
+ {"Bow Pressure","GGRS","VTSV",6,52,11,15,254,12,11,13,71,12,7,61,31,6,'b',"Dry strings with a textured front edge"},
+ {"Amber Quartet","AGWG","STVI",14,69,17,25,323,17,14,42,82,66,11,48,48,7,'p',"Four staggered bows with soft vibrato"},
+ {"Spun Silver","WSGA","VITP",18,75,6,38,410,10,17,7,59,33,4,70,53,8,'c',"A high solo line in a bed of grains"},
+ {"Viola Mist","GRGW","ITVT",22,81,23,36,407,15,13,24,75,64,14,34,57,8,'d',"Darker middle register with velvet edges"},
+ {"Small Orchestra","WASG","TVIS",26,88,29,29,374,20,16,4,78,38,10,63,62,9,'b',"Wide octave stack with a measured rise"},
+ {"Paper Bow","GPGG","IPTV",9,58,14,17,311,13,19,17,54,33,6,52,37,6,'p',"Reedy pulse layers grazed by noise"},
+ {"Understudy","RGAG","PVST",30,82,9,46,494,18,11,58,68,26,5,39,43,7,'c',"Cello-like low partials unfold slowly"},
+ {"Red Curtain","WGWS","SSVT",16,76,18,33,425,11,12,9,86,50,19,57,59,8,'b',"Wide warm saws fall into soft echoes"},
+ {"Silken Wire","SGRG","TVVI",12,66,26,22,368,16,14,33,63,53,9,54,46,7,'b',"Subtle metallic sheen over bowed samples"},
+ {"After the Hall","SGAW","VSTT",37,103,7,56,581,9,17,22,67,50,13,45,70,10,'d',"Long tails blend the edges of each bow"},
+ {"Salt Mirror","WGPS","VTSV",15,70,11,24,308,13,17,13,68,70,4,58,49,7,'b',"Slow FM ripples under a clear top"},
+ {"Two Rivers","GRSG","STVI",19,77,17,31,359,18,20,42,61,69,8,51,54,8,'p',"Opposing scans under a liquid formant"},
+ {"Drift Net","GPGW","VITP",22,73,6,41,428,11,17,7,55,68,14,44,40,7,'c',"Suspended grains sweep in a wide arc"},
+ {"Low Tide","GWGG","ITVT",33,96,23,50,491,16,13,24,80,63,3,33,65,9,'d',"Round low sine swells with a long wake"},
+ {"Foam Light","PASG","TVIS",8,68,29,16,296,9,18,4,48,52,11,77,59,8,'b',"Short bright grain clouds float apart"},
+ {"Rain Basin","MGWP","IPTV",13,73,14,21,335,14,22,17,60,47,7,66,58,8,'p',"Bell ripples pass between the speakers"},
+ {"Sea Fan","WSRG","PVST",17,73,9,27,380,19,19,58,76,43,17,56,51,8,'c',"Broad pulse waves bend around a centre"},
+ {"Undertow","SGAG","SSVT",25,79,18,39,461,12,16,9,71,29,6,36,47,7,'b',"A darker rising band beneath the wash"},
+ {"Falling Sun","AGSG","TVVI",21,86,26,36,452,17,14,33,74,72,9,73,68,9,'b',"FM glints leave diffuse trails"},
+ {"Open Channel","GWSW","VSTT",31,92,7,55,575,10,12,22,83,53,12,48,60,9,'d',"Two slow string currents meet in the middle"},
+ {"Ribbon Loop","WGGW","VTSV",11,65,11,21,290,14,17,52,76,56,15,44,46,7,'b',"Worn tape colour and loose ensemble pitch"},
+ {"Faded Print","GSGR","STVI",20,79,17,33,371,19,13,56,56,50,9,32,57,8,'p',"Dark pulses bloom behind the recording"},
+ {"Dust Projector","PGGW","VITP",9,60,6,18,290,12,19,60,65,24,6,61,41,7,'c',"Glassy dust over a warm FM core"},
+ {"Yesterday Blue","SAGG","ITVT",24,84,23,39,425,17,15,64,69,18,10,49,58,8,'d',"A wistful middle band slips in and out"},
+ {"Soft Relay","WGWG","TVIS",14,64,29,26,356,10,18,68,84,43,18,68,39,6,'b',"Bright saws with a gentle pitch wander"},
+ {"Dusty Reels","GRWG","IPTV",32,95,14,53,527,15,11,72,72,19,8,38,65,9,'p',"Soft low octaves with a long tape trail"},
+ {"Slide Film","GSPA","PVST",16,73,9,29,392,20,20,76,52,50,5,63,53,8,'c',"Reversed flecks orbit a resonant vowel"},
+ {"Faint Signal","GSGW","SSVT",26,88,18,45,497,13,10,80,80,34,3,41,62,9,'b',"FM edges dissolve into low noise"},
+ {"Cinema Foyer","AGSW","TVVI",18,76,26,36,452,18,14,84,78,54,13,55,55,8,'b',"Broad bowed chords through gentle flutter"},
+ {"Last Summer","RGWG","VSTT",34,100,7,48,533,11,17,88,61,51,7,46,71,10,'d',"Warm middle partials gradually thin out"},
+ {"Basalt Column","WGRG","VTSV",17,67,11,49,458,15,11,13,82,43,6,31,39,9,'b',"Centred low brass with a slow beating edge"},
+ {"Mantle","AGGS","STVI",38,97,17,74,617,20,17,42,71,46,4,28,56,11,'p',"Overlapping partials surge below the surface"},
+ {"Gravity Well","WGSG","VITP",24,79,6,65,572,13,10,7,86,48,2,24,48,10,'c',"FM bass with a restrained higher shadow"},
+ {"Iron Root","GWWG","ITVT",11,59,23,43,449,18,14,24,75,67,10,37,35,9,'d',"Low pulse oscillators grind gently together"},
+ {"Buried River","GSRG","TVIS",31,92,29,58,548,11,20,4,56,17,8,42,60,12,'b',"A wandering vowel emerges from deep grains"},
+ {"Fault Plane","AGWG","IPTV",43,100,14,82,701,16,13,17,80,27,15,46,52,11,'p',"Detuned saws open slowly across the floor"},
+ {"Oil Black","WWAG","PVST",20,71,9,93,776,9,8,58,90,66,3,18,41,10,'c',"Dark sine layers in a narrow field"},
+ {"Stone Choir","SAMG","SSVT",35,99,18,71,653,14,15,9,66,28,7,35,67,12,'b',"Low harmonics breathe through a cavity"},
+ {"Tectonic","GGSR","TVVI",27,80,26,53,554,19,18,33,51,24,11,25,44,10,'b',"Long grains grind against a steady octave"},
+ {"Ember Core","GRWG","VSTT",45,104,7,88,773,12,14,22,74,46,5,41,57,11,'d',"Warm slow FM pulses in the lowest band"},
+ {"Cirrus Veil","SAGP","VTSV",27,90,11,68,572,16,11,13,66,22,6,71,64,12,'b',"High airy partials hang over a thin bed"},
+ {"Slow Comet","WGSG","STVI",35,102,17,75,623,9,14,42,78,22,8,65,72,13,'p',"Wide FM tail with a soft bright edge"},
+ {"White Distance","SWAG","VITP",41,106,6,91,728,14,10,7,70,21,14,58,69,12,'c',"Remote strings with a shimmering crown"},
+ {"Above Snow","AGWS","ITVT",19,79,23,57,533,19,17,24,83,49,3,80,58,11,'d',"Clear singing centre with icy upper air"},
+ {"Sky Lantern","MWGG","TVIS",24,86,29,49,494,12,16,4,72,28,4,53,62,12,'b',"Sine body and a drifting second halo"},
+ {"Cold Corona","RPSG","IPTV",36,104,14,78,677,17,19,17,57,56,9,75,74,13,'p',"High moving bands surround a quiet core"},
+ {"Air Current","WGSG","PVST",15,72,9,46,494,10,18,58,80,50,17,63,53,11,'c',"Broad pulse drone with slow side motion"},
+ {"Halo Dust","PGMS","SSVT",22,86,18,61,593,15,12,9,53,71,7,78,66,12,'b',"Bright granules behind soft FM chimes"},
+ {"Zenith","ASGA","TVVI",46,115,26,94,800,20,15,33,76,66,5,67,76,13,'b',"A thin formant rises into a long tail"},
+ {"Night Flight","GSWW","VSTT",32,93,7,83,743,13,13,22,85,50,10,45,61,12,'d',"Mellow strings gliding above the clouds"},
+ {"Singing Bowl","MGWA","VTSV",12,75,11,44,428,17,13,13,70,12,3,61,64,12,'b',"Bell partials soften into a long ring"},
+ {"Copper Veins","MRGG","STVI",25,84,17,62,545,10,17,42,58,66,8,48,56,11,'p',"Warm metal glows beneath a resonant band"},
+ {"Temple Wire","WMGS","VITP",29,84,6,79,656,15,15,7,84,39,2,76,48,10,'c',"Narrow bright sidebands shift very slowly"},
+ {"Distant Gong","MAGG","ITVT",8,75,23,71,617,20,10,24,61,65,5,35,72,13,'d',"Deep muted strike with lingering colour"},
+ {"Mercury Pool","SGMR","TVIS",32,93,29,53,518,13,21,4,54,44,10,69,60,12,'b',"Liquid formants fold over modal grains"},
+ {"Glass Pendulum","MWGM","IPTV",21,84,14,46,485,18,20,17,76,48,6,67,65,12,'p',"Two bell tones sway in contrary motion"},
+ {"Brass Rail","GMRW","PVST",17,70,9,59,572,11,12,58,73,40,12,53,45,10,'c',"Wide sustained brass with a rubbed edge"},
+ {"Blue Steel","SWAG","SSVT",39,99,18,88,755,16,15,9,81,50,4,57,59,11,'b',"High FM sheen over a dark steady body"},
+ {"Resonant Arch","AMGS","TVVI",34,100,26,72,668,9,18,33,68,61,7,62,70,13,'b',"A slow harmonic wave moves up the stack"},
+ {"Last Bell","MMWG","VSTT",42,110,7,96,815,14,11,22,60,49,3,44,75,13,'d',"Sparse modal echoes dissolve into silence on release"},
+ {"Hour Blue","GWSG","VTSV",32,95,11,84,668,18,10,13,76,55,9,43,64,12,'b',"Soft saws breathe at widely spaced rates"},
+ {"Twilight Field","SGRA","STVI",39,104,17,99,767,11,16,42,63,70,6,52,68,12,'p',"Faint vowel sounds pass through the centre"},
+ {"Night Orchard","GWGS","VITP",26,86,6,73,620,16,14,7,66,61,5,37,58,11,'c',"Mellow FM shimmer behind deep grains"},
+ {"Tidal Lock","WGAG","ITVT",21,78,23,69,605,9,17,24,85,60,12,30,52,11,'d',"Steady low pulse against a wandering top"},
+ {"Dusk Bloom","AWGS","TVIS",44,111,29,89,734,14,18,4,77,34,8,59,73,13,'b',"Slow open harmonics with a rising crown"},
+ {"Deep Window","WWRG","IPTV",37,99,14,97,791,19,9,17,81,69,2,27,63,12,'p',"A quiet wavetable drone in a dark room"},
+ {"Still Forest","GGSP","PVST",28,86,9,66,614,12,15,58,56,34,15,47,55,11,'c',"Warm string noise with a slow stereo sway"},
+ {"Lunar Haze","MSWG","SSVT",40,109,18,92,779,17,12,9,70,48,4,55,76,13,'b',"Soft bell overtones sink into the distance"},
+ {"After Midnight","GRSG","TVVI",31,92,26,81,722,10,14,33,68,32,7,33,60,12,'b',"Very low formants move through soft air"},
+ {"Until Morning","ASWG","VSTT",47,115,7,101,815,15,18,22,79,65,13,60,77,13,'d',"A long octave sunrise with deep diffusion"},
 };
-static_assert(sizeof(factory)/sizeof(Recipe)==100);
+inline constexpr int soundCount=sizeof(factory)/sizeof(Recipe);
+static_assert(soundCount==200);
+struct VoiceDesign {int model,contour,motion;};
+inline constexpr VoiceDesign designs[]={
+  {1,43,54},
+  {1,69,32},
+  {2,61,47},
+  {1,11,78},
+  {3,33,28},
+  {1,48,63},
+  {2,78,70},
+  {1,81,57},
+  {1,24,32},
+  {3,18,62},
+  {3,48,54},
+  {3,12,36},
+  {2,92,44},
+  {3,72,86},
+  {3,84,27},
+  {2,58,84},
+  {1,74,41},
+  {3,59,70},
+  {2,71,79},
+  {3,30,43},
+  {2,42,47},
+  {2,61,81},
+  {1,34,34},
+  {2,79,72},
+  {2,25,40},
+  {3,14,57},
+  {2,68,36},
+  {1,89,63},
+  {2,50,88},
+  {2,37,55},
+  {1,12,35},
+  {1,32,54},
+  {2,77,65},
+  {1,54,47},
+  {1,26,62},
+  {1,83,78},
+  {2,21,38},
+  {1,8,41},
+  {3,45,50},
+  {1,47,67},
+  {3,18,65},
+  {2,56,83},
+  {1,67,69},
+  {3,38,47},
+  {2,85,74},
+  {3,66,90},
+  {1,86,77},
+  {2,17,64},
+  {3,54,51},
+  {1,22,43},
+  {1,27,66},
+  {1,81,45},
+  {3,41,76},
+  {2,46,58},
+  {1,14,73},
+  {1,48,38},
+  {2,74,84},
+  {3,77,34},
+  {1,37,51},
+  {2,29,69},
+  {1,17,39},
+  {2,24,67},
+  {3,71,32},
+  {1,87,53},
+  {2,48,80},
+  {1,9,46},
+  {3,30,23},
+  {2,34,59},
+  {1,57,73},
+  {3,12,54},
+  {2,84,37},
+  {3,44,50},
+  {1,21,34},
+  {2,62,66},
+  {3,24,62},
+  {2,95,77},
+  {1,77,74},
+  {3,68,43},
+  {2,71,58},
+  {1,38,47},
+  {3,19,45},
+  {2,47,68},
+  {3,88,57},
+  {3,57,31},
+  {2,75,87},
+  {3,37,82},
+  {1,14,42},
+  {3,72,59},
+  {2,61,73},
+  {3,29,38},
+  {1,20,33},
+  {2,51,61},
+  {3,36,52},
+  {1,78,65},
+  {2,69,71},
+  {3,62,26},
+  {1,46,58},
+  {3,23,41},
+  {2,18,54},
+  {1,31,72},
+};
+static_assert(sizeof(designs)/sizeof(VoiceDesign)==soundCount-100);
 inline int lookup(const char* list,char value){
  for(int i=0;list[i];i++)if(list[i]==value)return i;
  return 0;
@@ -140,7 +346,8 @@ inline bool recipeMaster(int k){
  return (k>=VoiceModel&&k<=VoiceBody)||k==RecipeGain||(k>=Filter&&k<=Order)||(k>=Knobs&&k<Scenes)||(k>=Insert&&k<=Post)||k==Bloom||k==BloomTime||k==Morph||k==MotionRun||k==BlendXY;
 }
 inline Patch soundDesign(int index,const std::array<Spec,all>& specs){
- const auto& r=factory[std::clamp(index,0,99)];
+ index=std::clamp(index,0,soundCount-1);
+ const auto& r=factory[index];
  Patch out{};
  const int group=index/10;
  for(int i=0;i<4;i++){
@@ -218,7 +425,74 @@ inline Patch soundDesign(int index,const std::array<Spec,all>& specs){
  case 9:g[Shimmer]=.17f;g[Diffusion]=.38f;g[Chorus]=.18f;break;
  }
  static constexpr float trim[100]={0.864f,0.896f,0.944f,0.800f,0.870f,0.922f,0.802f,0.916f,0.968f,0.838f,0.926f,0.831f,0.818f,0.999f,0.909f,0.938f,0.976f,0.847f,0.867f,0.929f,1.263f,1.177f,1.359f,1.164f,1.109f,1.265f,1.047f,1.197f,1.054f,1.370f,1.036f,1.055f,1.139f,0.847f,0.965f,0.917f,1.065f,0.975f,0.976f,1.048f,1.016f,0.941f,1.013f,0.911f,0.874f,0.894f,0.893f,0.949f,0.800f,1.011f,1.086f,1.107f,1.294f,1.347f,1.133f,1.020f,1.032f,1.246f,1.217f,1.103f,0.961f,0.989f,0.800f,1.059f,0.936f,0.935f,0.913f,0.916f,0.933f,0.883f,0.842f,1.021f,0.919f,0.976f,0.800f,1.024f,1.089f,0.999f,0.977f,0.951f,0.913f,1.046f,0.884f,0.949f,0.907f,1.066f,0.801f,1.016f,0.935f,0.922f,1.210f,1.018f,1.069f,0.989f,1.125f,0.832f,1.275f,0.936f,1.338f,0.812f};
- g[RecipeGain]=trim[index];
+ if(index<100){g[RecipeGain]=trim[index];return out;}
+ const int k=index-100,f=k/10,j=k%10;
+ bool drone=f>=6;
+ auto design=designs[k];
+ float colour=.01f*r.colour,motion=.01f*design.motion;
+ g[VoiceModel]=float(design.model);g[VoiceShape]=.01f*design.contour;
+ g[VoiceDepth]=.68f+.03f*((j*7+f)%11);g[VoiceColour]=colour;
+ g[VoiceDrift]=motion;g[VoiceRate]=(1.1f+motion*2.3f)/r.seconds;
+ g[VoiceWidth]=f==6?.35f+.3f*motion:.61f+.39f*motion;
+ g[VoiceBody]=clamp((1-colour)*(f==6?.98f:f==7?.17f:.61f));
+ g[Width]=f==6?.87f:1.02f+.17f*motion;
+ g[Diffusion]=.13f+.34f*g[Bloom];g[Chorus]+=.065f*motion;
+ // Register plans from low foundation to halo. Only the oscillator changes octave.
+ constexpr const char* registers[]={"0010","0100","0001","0000","-001","0000","00-0","-000","0010","-001"};
+ auto reg=registers[(j+f)%10];
+ for(int i=0;i<4;i++){
+  auto p=out.layer[i];float sign=i%2?-1.f:1.f;
+  p[Oct]=reg[i]=='-'?-1.f:reg[i]=='1'?1.f:0.f;
+  if(f==6)p[Oct]=i<2||i==3?-1:0;
+  if(f==7)p[Oct]=i==1||i==3?1:0;
+  if(f==0&&j==7)p[Oct]=i==0?-1:0;
+  if(f==3&&j==4)p[Oct]=i==0?-1:i==3?1:0;
+  if(f==5&&j==5)p[Oct]=i<2?-1:0;
+  p[Lfo]=std::max(.011f,(1.14f+.34f*i+.15f*(j%3))/r.seconds);
+  p[Wave]=(j==3||j==6)?1.f:0.f;
+  p[Phase]=frac(.07f*j+.237f*i);p[Swirl]=clamp(.17f+.7f*motion+.035f*i);
+  p[Sus]=drone?.96f:.84f+.045f*(i%3);
+  p[Inertia]=drone?.6f:.18f+.39f*motion;
+  p[Pan]*=f==6?.42f:1.17f;
+  p[Drift]=clamp(.13f+.48f*motion+.05f*i);
+  if((f==4||j==5)&&i%2){p[Pos]=.86f;p[Depth]=-.72f;p[Travel]=3;}
+  if(f==2||f==5||j==5)p[Noise]=.009f+.018f*motion;
+  if(f==1||f==7||f==8)for(int band=6;band<bands;band++)p[BandRate+band]=sign*(.12f+.013f*band);
+  auto route=[&](int slot,int src,int dst,float depth){auto v=p+Routes+slot*3;v[0]=float(src);v[1]=float(dst);v[2]=depth;};
+  route(0,0,11,.09f+.22f*motion);
+  route(1,0,9,sign*motion*(f==6?.036f:f==4?.23f:.12f));
+  route(2,3,5,.29f);route(3,5,11,.26f);
+  route(4,0,8,.021f+.073f*motion);
+  route(5,0,j%2?1:3,j%2?.22f*motion:.058f*motion);
+  route(6,17,11,.28f);route(7,18,8,.38f);
+ }
+ switch(f){
+ case 0:g[Chorus]+=.15f;g[SplitDrive]=.06f;break;
+ case 1:g[Shimmer]=.14f+.16f*colour;g[Delay]=.12f+.22f*motion;break;
+ case 2:g[Formant]=.19f+.29f*motion;g[Vowel]=g[VoiceShape];g[Chorus]+=.11f;break;
+ case 3:g[Chorus]+=.18f;g[Wow]=.045f+.085f*motion;g[SplitDrive]=.09f;break;
+ case 4:g[Phaser]=.13f+.23f*motion;g[Sweep]=g[VoiceRate];g[Delay]=.27f;break;
+ case 5:g[Wow]=.17f+.19f*motion;g[Wobble]=.13f+.3f*motion;g[SplitDrive]=.14f;g[Delay]=.21f;break;
+ case 6:g[Filter]=1;g[Cutoff]=570+5200*colour;g[Q]=.22f;g[SplitDrive]=.18f;break;
+ case 7:g[Shimmer]=.13f+.14f*colour;g[Diffusion]=.45f;break;
+ case 8:g[Delay]=.17f+.15f*motion;g[Phaser]=.12f;g[Sweep]=g[VoiceRate];g[Shimmer]=.14f;break;
+ case 9:g[Diffusion]=.5f;g[Chorus]+=.16f;g[Shimmer]=.16f*colour;break;
+ }
+ // Conservative per-patch compensation, leaving the dynamics of the source intact.
+ static constexpr float newTrim[]={
+  1.070f,1.135f,1.044f,0.930f,1.058f,1.026f,0.964f,0.986f,1.120f,0.914f,
+  1.014f,1.097f,1.008f,0.992f,1.145f,0.921f,0.939f,0.990f,0.860f,1.007f,
+  1.247f,1.282f,1.425f,1.266f,1.490f,1.416f,1.092f,1.147f,1.221f,1.490f,
+  1.039f,1.090f,1.059f,1.253f,1.009f,0.978f,1.243f,0.955f,1.055f,1.159f,
+  1.129f,1.234f,1.077f,1.219f,0.970f,1.033f,1.130f,1.480f,1.084f,1.226f,
+  1.289f,1.288f,0.981f,1.229f,1.179f,1.193f,1.212f,1.338f,1.124f,1.314f,
+  0.916f,0.995f,1.009f,0.850f,0.991f,0.935f,1.053f,1.065f,0.954f,0.991f,
+  0.914f,1.163f,1.045f,0.829f,1.348f,0.776f,1.093f,0.997f,0.991f,1.490f,
+  0.919f,1.025f,1.017f,1.204f,0.897f,0.885f,1.056f,1.174f,0.919f,1.181f,
+  1.114f,0.936f,1.115f,1.340f,0.950f,1.490f,0.884f,1.075f,1.262f,0.913f,
+ };
+ static_assert(sizeof(newTrim)/sizeof(float)==soundCount-100);
+ g[RecipeGain]=newTrim[k];
  return out;
 }
 }

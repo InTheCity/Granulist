@@ -77,10 +77,15 @@ int main(int argc,char** argv){
   if(int(p->raw[k*studio::Count+studio::Tune]->load())!=forge::closest(notes[k]%12,5)){std::cerr<<"Forge check failed at line "<<__LINE__<<" see return code"<<std::endl;return 10;}
  }
  p->set(studio::Fine,7);
- for(int i=0;i<100;i++){
+ for(int i=0;i<studio::soundCount;i++){
   p->selectSound(i);
+  if(i>=100&&p->raw[4*studio::Count+studio::VoiceModel]->load()!=studio::designs[i-100].model)return 70;
   if(p->raw[studio::Count+studio::Tune]->load()!=5||std::abs(p->raw[studio::Fine]->load()-7)>.01){std::cerr<<"Forge check failed at line "<<__LINE__<<" see return code"<<std::endl;return 11;}
  }
+ juce::MemoryBlock lastPatch;p->getStateInformation(lastPatch);
+ p->selectSound(0);p->setStateInformation(lastPatch.getData(),int(lastPatch.getSize()));
+ if(p->selection.load()!=199||p->raw[4*studio::Count+studio::VoiceModel]->load()!=1)return 71;
+ std::cout<<"200 patches, preserved tuning and patch 200 state recall passed"<<std::endl;
  p->selectSound(0);
  p->set(4*studio::Count+studio::Pin+1,1);
  p->set(4*studio::Count+studio::PinPosition+1,.39f);
@@ -153,6 +158,30 @@ int main(int argc,char** argv){
   auto output=dir.getChildFile("Forge-"+juce::String(i)+".png").createOutputStream();
   if(!output||!juce::PNGImageFormat().writeImageToStream(image,*output)){std::cerr<<"Forge check failed at line "<<__LINE__<<" see return code"<<std::endl;return 6;}
  }
+ ui->browse.onClick();
+ auto& shelf=ui->shelf;
+ if(!shelf.isVisible()||shelf.results.size()!=100)return 72;
+ shelf.collection.setSelectedId(4,juce::sendNotificationSync);
+ if(shelf.results.size()!=40)return 73;
+ shelf.model.setSelectedId(4,juce::sendNotificationSync);
+ for(auto n:shelf.results)if(n<160||studio::designs[n-100].model!=2)return 74;
+ shelf.model.setSelectedId(1,juce::sendNotificationSync);
+ shelf.collection.setSelectedId(2,juce::sendNotificationSync);
+ shelf.toggle(100);shelf.stars.onClick();
+ if(shelf.results.size()!=1||shelf.results.front()!=100)return 75;
+ shelf.stars.onClick();shelf.choose(100);
+ ui->previousSound.onClick();if(ui->shown!=99)return 76;
+ ui->nextSound.onClick();if(ui->shown!=100)return 77;
+ shelf.toggle(102);shelf.toggle(107);
+ ui->voicing=true;ui->bind();
+ for(int i=10;i<=11;i++){
+  if(i==11)shelf.dismiss();
+  auto image=ui->createComponentSnapshot(ui->getLocalBounds());
+  auto output=dir.getChildFile("Forge-"+juce::String(i)+".png").createOutputStream();
+  if(!output||!juce::PNGImageFormat().writeImageToStream(image,*output))return 78;
+ }
+ std::cout<<"Browser filters, favourites and cross-bank navigation passed"<<std::endl;
+ ui->pick(0);
  p->synth.panic();
  // A click with Return off keeps the original momentary gate.
  p->set(b+HomeOn,0);ui->mouseDown(target);act(28);

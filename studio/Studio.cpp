@@ -285,7 +285,7 @@ struct Instrument final: AudioProcessor {
  }
  void setStateInformation(const void* data,int n)override{
   auto xml=getXmlFromBinary(data,n);if(!xml||!xml->hasTagName("GranulistForge"))return;
-  auto t=ValueTree::fromXml(*xml);selection=std::clamp(int(t.getProperty("factoryIndex",-1)),-1,99);
+  auto t=ValueTree::fromXml(*xml);selection=std::clamp(int(t.getProperty("factoryIndex",-1)),-1,soundCount-1);
   for(auto child:t){
    auto id=child.getProperty("id").toString();
    if(id==pid(4*Count+MouseGate)||id==pid(4*Count+ProbeOn))child.setProperty("value",0.f,nullptr);
@@ -360,7 +360,9 @@ struct Skin: LookAndFeel_V4 {
    Path p;p.addCentredArc(cx,cy,r,r,0,a,i?mix(a,b,t):b,true);
    g.setColour(i?c:line);g.strokePath(p,PathStrokeType(3,PathStrokeType::curved,PathStrokeType::rounded));
   }
-  r-=4;g.setGradientFill(ColourGradient(Colour(0xff50585a),cx,cy-r,ink,cx,cy+r,false));g.fillEllipse(cx-r,cy-r,2*r,2*r);
+  r-=4;g.setGradientFill(ColourGradient(Colour(0xff404e52),cx,cy-r,ink,cx,cy+r,false));g.fillEllipse(cx-r,cy-r,2*r,2*r);
+  g.setColour(c.withAlpha(.20f));g.drawEllipse(cx-r,cy-r,2*r,2*r,1.f);
+  g.setColour(c.withAlpha(.65f));g.fillEllipse(cx-1.5f,cy-1.5f,3.f,3.f);
   float ang=mix(a,b,t);g.setColour(white);g.drawLine(cx+.45f*r*std::sin(ang),cy-.45f*r*std::cos(ang),cx+.9f*r*std::sin(ang),cy-.9f*r*std::cos(ang),2);
  }
 };
@@ -399,6 +401,7 @@ struct Field: Component {
   g.setColour(mute);g.setFont(13.f);g.drawText(name,0,1,getWidth(),17,Justification::centred);
  }
 };
+#include "Browser.h"
 struct Strip {
  TextButton file,leave,muteButton,solo,match,pin;
  ComboBox note;
@@ -412,11 +415,21 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
  int lastMode=-1,maskView=0,previous=-1;
  TextButton xySources;
  bool drawing=false;
+ SoundShelf shelf{proc};
+ TextButton browse;
+ void browseSounds(bool open){
+  shelf.setVisible(open);
+  if(open){shelf.refresh(false);shelf.reveal(shown);shelf.toFront(false);}
+  browse.setButtonText(open?"Back to edit":"Browse 200");
+  browse.setColour(TextButton::buttonColourId,open?accents[0]:Colour(0xff244039));
+  browse.setColour(TextButton::textColourOffId,open?ink:accents[0]);
+ }
  ComboBox bank,patchName;
  TextButton previousSound,nextSound,savePatch,openPatch;
  int shown=-2;String customTitle;
  static constexpr int base=4*Count;
  void showIndex(int n){
+  if(shelf.isVisible())shelf.reveal(n);
   shown=n;int group=n<0?0:n/10;
   bank.setSelectedId(group+1,dontSendNotification);patchName.clear(dontSendNotification);
   for(int i=group*10;i<group*10+10;i++)patchName.addItem(String(i+1).paddedLeft('0',3)+"   "+String(factory[i].title),i+1);
@@ -424,7 +437,7 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   patchName.setSelectedId(n+1,dontSendNotification);
  }
  void pick(int index){
-  int n=(index+100)%100;customTitle.clear();proc.selectSound(n);showIndex(n);status.clear();
+  int n=(index+soundCount)%soundCount;customTitle.clear();proc.selectSound(n);showIndex(n);status.clear();
  }
  void saveDesign(){
   chooser=std::make_unique<FileChooser>("Save Forge recipe",File::getSpecialLocation(File::userDocumentsDirectory).getChildFile("My Pad.forge"),"*.forge");
@@ -772,11 +785,11 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
    }
   });
   button(exportTake,"Takes",[this]{if(proc.lastTake.isDirectory())proc.lastTake.revealToUser();else File::getSpecialLocation(File::userMusicDirectory).getChildFile("Forge Takes").revealToUser();});
-  for(int i=0;i<10;i++)bank.addItem(String(families[i]),i+1);
+  for(int i=0;i<soundCount/10;i++)bank.addItem(String(families[i]),i+1);
   addAndMakeVisible(bank);addAndMakeVisible(patchName);
   bank.onChange=[this]{if(bank.getSelectedId())pick((bank.getSelectedId()-1)*10);};
   patchName.onChange=[this]{if(patchName.getSelectedId())pick(patchName.getSelectedId()-1);};
-  button(previousSound,"<",[this]{pick(shown<0?99:shown-1);});
+  button(previousSound,"<",[this]{pick(shown<0?soundCount-1:shown-1);});
   button(nextSound,">",[this]{pick(shown+1);});
   button(savePatch,"Save",[this]{saveDesign();});button(openPatch,"Open",[this]{loadDesign();});
   showIndex(proc.selection.load());
@@ -925,6 +938,11 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
    if(page==6){proc.set(base+MotionRun,0);wakeXY();}
   };
   keys.setAvailableRange(24,108);keys.setLowestVisibleKey(36);keys.setKeyWidth(19);
+  addChildComponent(shelf);
+  shelf.dismiss=[this]{browseSounds(false);};
+  shelf.choose=[this](int n){pick(n);};
+  button(browse,"Browse 200",[this]{browseSounds(!shelf.isVisible());});
+  browseSounds(false);
   addAndMakeVisible(keys);bind();setResizable(true,true);setResizeLimits(1100,814,1920,1294);setSize(1240,942);startTimerHz(25);
  }
  ~Editor()override{finishMove();endTouch();if(!proc.live)proc.hold=false;setLookAndFeel(nullptr);}
@@ -1111,6 +1129,8 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   int start=top+67;rh=(h-58-start)/3;
   plot={18,start,w-36,rh-6};
   for(int i=0;i<24;i++)fields[i].setBounds(18+(w-36)*(i%8)/8,start+rh*(i/8+int(graph()))+2,(w-36)/8-2,rh-7);
+  shelf.setBounds(14,top,w-28,h-59-top);
+  browse.setBounds(203,13,std::clamp(w-1000,100,138),29);
   keys.setBounds(17,h-55,w-34,46);
  }
  bool isInterestedInFileDrag(const StringArray& files)override{return !files.isEmpty();}
@@ -1236,7 +1256,7 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
   bool seekOn=value(base+Finder)>.5f;
   const float activeMix=proc.active.load()?clamp(proc.seekBlend.load()):(seekOn?1.f:0.f);
 
-  String hint=shown>=0?String(factory[shown].character):String("100 pads   /   Choose a bank");
+  String hint=shown>=0?String(factory[shown].character):String("200 sounds   /   Browse");
   g.setColour(Colour(0xff202729));g.fillRoundedRectangle(16.f,88.f,float(w-32),36.f,5.f);
   if(seekOn){
    bool home=value(base+HomeOn)>.5f;
@@ -1266,11 +1286,22 @@ struct Editor final: AudioProcessorEditor, FileDragAndDropTarget,private Timer {
    meter(tiles,proc.tileEnergy.load(),accents[1]);meter(glass,proc.glassEnergy.load(),accents[3]);
   }
   label("Seeker fade",501,55,80,13,accents[0]);
+  if(w>=1240&&shown>=0){
+   String category=shown<100?"ORIGINAL":shown<160?"PAD":"DRONE";
+   label(category,357,16,74,12,shown<100?mute:shown<160?accents[0]:accents[3]);
+  }
   int hintStart=seekFade.getRight()+12,hintWidth=w-hintStart-(change.isVisible()?397:169);
   if(hintWidth>142)label(hint,hintStart,55,hintWidth,13,mute);
   if(change.isVisible())label("Handoff",w-388,55,64,13,white);
-  label("DRIFT   /   GRANULIST",18,16,203,18,white);
-  label("FORGE",221,16,61,17,accents[1]);label("2.8",285,16,30,12,mute);
+  for(int j=0;j<4;j++){
+   int h=std::array<int,4>{10,23,17,8}[j];
+   g.setColour(accents[j]);g.fillRoundedRectangle(float(18+5*j),27.f-h*.5f,3.f,float(h),1.5f);
+  }
+  label("DRIFT GRANULIST",47,9,145,11,mute);
+  g.setFont(Font(FontOptions(18.f,Font::bold)));g.setColour(white);
+  g.drawText("FORGE",46,23,82,20,Justification::centredLeft);
+  g.setColour(accents[1].withAlpha(.14f));g.fillRoundedRectangle(120.f,24.f,39.f,18.f,4.f);
+  label("3.0",130,21,28,13,accents[1]);
   label("ROOT",w-734-46,16,43,12,mute);
   g.setColour(line);g.fillRect(w-82,25,64,5);g.setColour(c);g.fillRect(w-82,25,int(64*clamp(proc.peak.load())),5);
   for(int i=0;i<4;i++){

@@ -1,5 +1,5 @@
 DRIFT GRANULIST  /  FORGE
-2.8.0 beta | Windows x64 VST3 instrument
+3.0.0 beta | Windows x64 VST3 instrument
 
 INSTALL
 Copy the entire Drift Granulist Forge.vst3 directory to
@@ -7,7 +7,39 @@ C:\Program Files\Common Files\VST3 and rescan your plug-ins. Load Forge
 as an instrument on a MIDI track. It has a separate plug-in ID from both
 Granulist and the Studio prototype. Keep those installed for previous projects.
 
-NEW IN 2.8
+NEW IN 3.0    /    200 FACTORY SOUNDS
+
+Click Browse 200 above the waveforms. The browser opens on New 100.
+Select All 200 to include the original collection. Use the second filter
+to compare Ensemble, Harmonics and Silk FM. Search by number, name,
+family or sound description. Click to load, double-click to return to
+editing. Press Enter in search to load the first visible result. The
+arrows inside Browse page by ten. The top arrows step through all 200.
+Click a star to mark a factory recipe in this project. Favourites filters
+the current results. Choose All 200 and All voices to see every star.
+Save a .forge file to preserve edits. A star remembers the factory slot.
+
+001-100   Original collection, with Classic synthesis
+101-110   Sunlit silk       Warm, airy ensembles
+111-120   Prism pads        Bells, glass and prismatic overtones
+121-130   Vowel clouds      Breathy harmonic choirs
+131-140   Chamber bows      Broad strings and bowed textures
+141-150   Moving water      Opposing scans and rippling filters
+151-160   Memory pads       Tape colour and wandering pitch
+161-170   Deep earth        Low drones and close beating
+171-180   High altitude     Open octave stacks and shimmering tails
+181-190   Resonant metal    Singing bowls and metallic clouds
+191-200   Endless dusk      Long, slowly shifting layers
+
+Start with 101 Sunlit Veil, 123 Honey Choir or 144 Low Tide. For drones,
+try 161 Basalt Column, 181 Singing Bowl and 200 Until Morning. Load recordings
+first. Hold a note through the initial swell and use the mod wheel to
+bring out colour or pressure for spread. On Pad choose Shape synth to
+adjust motion, width or brightness. For a clean comparison, release and
+replay the same note after each selection. Seeker, Hold, playback style
+and your source levels stay under your control.
+
+PERFORMANCE
 
 SEEKER FADE
 Play a chord or use Hold. Set Seeker fade above the waves to 1.6 s and
@@ -32,7 +64,7 @@ more of it. Classic keeps the original oscillators and sample wavetable.
 New voices start with a 78% blend so some of that sound stays present.
 Choose Shape synth to edit the bottom row. Layer controls takes you back.
 These settings are saved with custom .forge files and in the DAW session.
-The 100 factory sounds load in Classic. Try a voice after choosing a pad.
+The first 100 factory sounds load in Classic. Try a voice after choosing a pad.
 
 Ensemble uses five detuned oscillators. Contour moves from saw to pulse.
 Harmonics follows the recording's first ten harmonic levels. Contour
@@ -52,7 +84,7 @@ to bring it back at the same amount. Dragging the slider re-enables it.
 Use the two large sliders below the waveforms. Type a percentage into
 the value box or drag the track. Double-click the track for zero.
 The thin lines under the tracks show audio activity. Both effects start
-off and stay in place as you browse the 100 recipes. Save your DAW
+off and stay in place as you browse the 200 recipes. Save your DAW
 session to keep performance settings, including Return and the effects.
 
 MOSAIC
@@ -145,10 +177,10 @@ Unison spreads the oscillators in cents. Air controls brightness, Drift
 moves the pitch gently and Breath varies brightness. Synth oct shifts the
 oscillator part independently. A recording must be loaded for a lane to play.
 
-100 FACTORY PRESETS
+200 FACTORY PRESETS
 
 Choose a family in the strip above the waveforms. Select a preset or
-use the arrows to step through all 100. Each uses your own recordings.
+use the arrows to step through all 200. Each uses your own recordings.
 Try different sources in the same order when comparing patches. The bank
 keeps your source files, trim, levels and tuning. It changes the sound
 design, paths and effects, so save a favourite before moving on.
@@ -179,7 +211,7 @@ Keep disk space available and check the status when stopping.
 
 PLAY STYLE
 
-Use the menu next to Hold with any of the 100 presets. Switching style
+Use the menu next to Hold with any of the 200 presets. Switching style
 leaves your programmed envelopes intact. New notes use the selected style.
 
 Drone is the previous Forge response. All voices have their full tails.
