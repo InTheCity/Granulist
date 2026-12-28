@@ -7,18 +7,35 @@ on:
 permissions:
   contents: read
 jobs:
-  mac:
-    runs-on: macos-latest
-    timeout-minutes: 50
+  source:
+    runs-on: windows-2022
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
       - name: Assemble the Forge source
+        run: Expand-Archive -Path Drift_Granulist_V03_R4_COMPLETE_SOURCE.zip -DestinationPath . -Force
+      - shell: bash
         run: |
-          unzip -oq Drift_Granulist_V03_R4_COMPLETE_SOURCE.zip
           for rev in r5 r6 r9 r10 r11 r12 r13 r14 r16 r17 r18 r19 r20 r21 r22 r23 r24 r25 r26 r27 r28 r29 r29fix r30 r301 r302 r303 r304 r305 r306 v1 v11 v111 v112 v113 v12 v12fix v121 v122 v122fix v123 v124 v127 v128 v130 v2; do
-            python3 "ci/apply-$rev.py"
+            python "ci/apply-$rev.py"
           done
-          python3 studio/prep.py
+          python studio/prep.py
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ForgeSources
+          path: DriftGranulist/
+          retention-days: 1
+  mac:
+    needs: source
+    runs-on: macos-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: ForgeSources
+          path: DriftGranulist
+      - name: Enable Audio Unit
+        run: |
           cd DriftGranulist
           sed -i '' 's/FORMATS VST3 /FORMATS VST3 AU /' CMakeLists.txt
           grep 'FORMATS VST3 AU' CMakeLists.txt
